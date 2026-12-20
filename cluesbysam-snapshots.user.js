@@ -1,0 +1,1195 @@
+// ==UserScript==
+// @name         Clues by Sam – Snapshots & Extra Marks
+// @namespace    cbs-snapshots-userscript
+// @version      1.1.0
+// @description  Save snapshots of a Clues by Sam board (who is innocent or criminal, and every corner tag), add a bottom-left corner with 16 colours for pairs, and mark where a speculation started.
+// @match        https://cluesbysam.com/*
+// @match        https://www.cluesbysam.com/*
+// @grant        GM.getValue
+// @grant        GM.setValue
+// @grant        GM.deleteValue
+// @grant        GM.listValues
+// @grant        GM_getValue
+// @grant        GM_setValue
+// @grant        GM_deleteValue
+// @grant        GM_listValues
+// @run-at       document-idle
+// @noframes
+// ==/UserScript==
+
+(() => {
+  'use strict';
+  if (window.__cbsxLoaded || document.documentElement.dataset.cbsxLoaded) return;
+  window.__cbsxLoaded = true;
+  document.documentElement.dataset.cbsxLoaded = '1';
+
+  // ------------------------------------------------------------------ styles
+  const CSS = `
+/* Clues by Sam – Snapshots & Extra Marks. Every class is prefixed cbsx- */
+
+#grid .card-container { position: relative; }
+
+/* ---------- overlay on live cards ---------- */
+.cbsx-ov {
+  position: absolute;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 11;
+}
+.cbsx-corner {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 26%;
+  aspect-ratio: 1;
+  max-width: 40px;
+  background: var(--c);
+  clip-path: polygon(0 0, 0 100%, 100% 100%);
+}
+body.left-handed .cbsx-corner {
+  left: auto;
+  right: 0;
+  clip-path: polygon(100% 0, 100% 100%, 0 100%);
+}
+.cbsx-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  border: 3px dashed var(--c);
+}
+.cbsx-stars {
+  position: absolute;
+  top: 2px;
+  right: min(28%, 44px);
+  display: flex;
+  gap: 1px;
+  font-size: 17px;
+  line-height: 1;
+}
+body.left-handed .cbsx-stars { right: auto; left: min(28%, 44px); }
+.cbsx-stars span {
+  color: var(--c);
+  text-shadow: 0 0 2px #000, 0 0 1px #000;
+}
+
+/* ---------- shared UI ---------- */
+.cbsx-ui {
+  font: 13px/1.35 system-ui, -apple-system, "Segoe UI", sans-serif;
+  color: #ececf1;
+  box-sizing: border-box;
+}
+.cbsx-ui *, .cbsx-ui *::before, .cbsx-ui *::after { box-sizing: border-box; }
+.cbsx-ui button {
+  font: inherit;
+  color: inherit;
+  background: #3a3a46;
+  border: 1px solid #4c4c5a;
+  border-radius: 7px;
+  padding: 3px 9px;
+  cursor: pointer;
+  margin: 0;
+  min-height: 0;
+  line-height: 1.3;
+}
+.cbsx-ui button:hover:not(:disabled) { background: #4a4a58; }
+.cbsx-ui button:disabled { opacity: .45; cursor: default; }
+.cbsx-ui .cbsx-primary { background: #2f6fde; border-color: #3d7cf0; color: #fff; }
+.cbsx-ui .cbsx-primary:hover:not(:disabled) { background: #3d7cf0; }
+
+/* ---------- card menu ---------- */
+.cbsx-menu {
+  position: fixed;
+  z-index: 2147483600;
+  width: 288px;
+  padding: 8px 10px 10px;
+  background: #24242c;
+  border: 1px solid #4c4c5a;
+  border-radius: 12px;
+  box-shadow: 0 10px 30px rgba(0,0,0,.5);
+}
+.cbsx-mh { display: flex; align-items: baseline; gap: 8px; margin-bottom: 4px; }
+.cbsx-mh b { font-size: 15px; }
+.cbsx-mh span { color: #a9a9b8; font-size: 12px; }
+.cbsx-ml { margin: 8px 0 4px; font-weight: 600; }
+.cbsx-ml small { font-weight: 400; color: #9a9aaa; margin-left: 4px; }
+.cbsx-sw { display: flex; flex-wrap: wrap; gap: 5px; }
+.cbsx-sw + .cbsx-sw { margin-top: 5px; }
+.cbsx-ui .cbsx-swatch {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: 6px;
+  background: var(--c);
+  border: 2px solid rgba(255,255,255,.12);
+}
+.cbsx-ui .cbsx-swatch:hover:not(:disabled) { background: var(--c); transform: scale(1.12); }
+.cbsx-ui .cbsx-sw-sm .cbsx-swatch { width: 18px; height: 18px; border-radius: 5px; }
+.cbsx-ui .cbsx-swatch.cbsx-on { border-color: #fff; box-shadow: 0 0 0 2px #24242c, 0 0 0 4px #fff; }
+.cbsx-ui .cbsx-swatch.cbsx-none {
+  background: linear-gradient(135deg, transparent 45%, #e05555 45%, #e05555 55%, transparent 55%), #2d2d36;
+}
+.cbsx-mf { display: flex; justify-content: space-between; gap: 6px; margin-top: 10px; }
+
+/* ---------- panel ---------- */
+.cbsx-panel {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 2147483500;
+  width: 318px;
+  max-height: 80vh;
+  display: flex;
+  flex-direction: column;
+  background: #24242c;
+  border: 1px solid #4c4c5a;
+  border-radius: 12px;
+  box-shadow: 0 10px 30px rgba(0,0,0,.45);
+  overflow: hidden;
+}
+.cbsx-panel[hidden] { display: none; }
+.cbsx-ph {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px 6px 12px;
+  background: #2d2d37;
+  cursor: move;
+  user-select: none;
+  touch-action: none;
+}
+.cbsx-title { flex: 1; font-weight: 700; }
+.cbsx-ph button { padding: 0 8px; }
+.cbsx-pb { padding: 8px 10px 10px; overflow-y: auto; }
+.cbsx-collapsed .cbsx-pb { display: none; }
+.cbsx-row { display: flex; gap: 6px; }
+.cbsx-row .cbsx-primary { flex: 1; }
+.cbsx-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: #33334a;
+  font-size: 12px;
+}
+.cbsx-status[hidden] { display: none; }
+.cbsx-status span { flex: 1; }
+.cbsx-status button { padding: 1px 7px; }
+.cbsx-settings { margin-top: 8px; display: grid; gap: 5px; font-size: 12px; }
+.cbsx-settings[hidden] { display: none; }
+.cbsx-settings label { display: flex; gap: 6px; align-items: flex-start; cursor: pointer; }
+.cbsx-settings input { margin: 2px 0 0; }
+.cbsx-list { margin-top: 8px; display: grid; gap: 8px; }
+.cbsx-empty-list { color: #9a9aaa; font-size: 12px; padding: 6px 0; }
+.cbsx-item {
+  display: flex;
+  gap: 8px;
+  padding: 6px;
+  background: #2c2c36;
+  border: 1px solid #3a3a46;
+  border-radius: 9px;
+}
+.cbsx-item.cbsx-auto { border-style: dashed; }
+.cbsx-thumb { cursor: zoom-in; flex: none; }
+.cbsx-meta { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.cbsx-ui .cbsx-name-in {
+  font: inherit;
+  font-weight: 600;
+  color: inherit;
+  width: 100%;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  padding: 1px 4px;
+  margin: 0;
+}
+.cbsx-ui .cbsx-name-in:hover, .cbsx-ui .cbsx-name-in:focus { border-color: #555566; background: #1f1f26; outline: none; }
+.cbsx-sub { font-size: 11px; color: #a9a9b8; padding-left: 4px; }
+.cbsx-g { color: #6fdc8c; }
+.cbsx-r { color: #ff7b7b; }
+.cbsx-btns { display: flex; gap: 4px; margin-top: auto; }
+.cbsx-btns button { padding: 1px 7px; font-size: 12px; }
+.cbsx-help { margin-top: 8px; font-size: 11px; color: #8d8d9c; }
+
+/* ---------- mini board ---------- */
+.cbsx-mini {
+  --cell-w: 30px;
+  --cell-h: 22px;
+  display: grid;
+  grid-template-columns: repeat(var(--cols), var(--cell-w));
+  grid-auto-rows: var(--cell-h);
+  gap: 2px;
+}
+.cbsx-cell {
+  position: relative;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--background-unknown, #3b3b46);
+  border: 1px solid rgba(255,255,255,.08);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  color: #e9e9ee;
+}
+.cbsx-cell.cbsx-empty { background: transparent; border-color: transparent; }
+.cbsx-cell.cbsx-innocent { background: #2c6b45; border-color: #3f8a5c; }
+.cbsx-cell.cbsx-criminal { background: #7c2638; border-color: #a03850; }
+.cbsx-name {
+  font-size: 8px;
+  font-weight: 700;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  padding: 0 2px;
+}
+.cbsx-tri {
+  position: absolute;
+  width: 9px;
+  height: 9px;
+  background: var(--c);
+}
+.cbsx-tri.cbsx-t0 { top: 0; right: 0; clip-path: polygon(0 0, 100% 0, 100% 100%); }
+.cbsx-tri.cbsx-t1 { bottom: 0; right: 0; clip-path: polygon(100% 0, 100% 100%, 0 100%); }
+.cbsx-tri.cbsx-tx { bottom: 0; left: 0; clip-path: polygon(0 0, 0 100%, 100% 100%); }
+body.left-handed .cbsx-tri.cbsx-t0 { right: auto; left: 0; clip-path: polygon(0 0, 100% 0, 0 100%); }
+body.left-handed .cbsx-tri.cbsx-t1 { right: auto; left: 0; clip-path: polygon(0 0, 0 100%, 100% 100%); }
+body.left-handed .cbsx-tri.cbsx-tx { left: auto; right: 0; clip-path: polygon(100% 0, 100% 100%, 0 100%); }
+.cbsx-mring {
+  position: absolute;
+  inset: 0;
+  border: 2px dashed var(--c);
+  border-radius: 3px;
+}
+.cbsx-mstars {
+  position: absolute;
+  top: -1px;
+  right: 9px;
+  font-size: 8px;
+  line-height: 1;
+  display: flex;
+}
+body.left-handed .cbsx-mstars { right: auto; left: 9px; }
+.cbsx-mstars b { color: var(--c); text-shadow: 0 0 1px #000, 0 0 1px #000; }
+
+/* large version in the viewer */
+.cbsx-mini.cbsx-large { --cell-w: 116px; --cell-h: 112px; gap: 6px; }
+.cbsx-large .cbsx-cell { border-radius: 8px; justify-content: flex-start; padding-top: 16px; }
+.cbsx-large .cbsx-name { font-size: 15px; }
+.cbsx-large .cbsx-coord { position: absolute; top: 3px; left: 6px; font-size: 10px; color: #b3b3c2; }
+.cbsx-large .cbsx-face { font-size: 18px; line-height: 1.1; }
+.cbsx-large .cbsx-prof { font-size: 11px; color: #d2d2dc; }
+.cbsx-large .cbsx-hint {
+  font-size: 9.5px;
+  line-height: 1.15;
+  padding: 2px 6px 0;
+  color: #f0f0f4;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+}
+.cbsx-large .cbsx-tri { width: 26px; height: 26px; }
+.cbsx-large .cbsx-mring { border-width: 3px; border-radius: 8px; }
+.cbsx-large .cbsx-mstars { font-size: 16px; right: 28px; top: 3px; }
+body.left-handed .cbsx-large .cbsx-mstars { right: auto; left: 28px; }
+
+/* ---------- viewer modal ---------- */
+.cbsx-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483640;
+  background: rgba(10,10,14,.72);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.cbsx-mbox {
+  background: #24242c;
+  border: 1px solid #4c4c5a;
+  border-radius: 14px;
+  padding: 14px;
+  max-height: 96vh;
+  overflow: auto;
+  box-shadow: 0 16px 50px rgba(0,0,0,.6);
+}
+.cbsx-mtitle { display: flex; flex-direction: column; margin-bottom: 10px; }
+.cbsx-mtitle b { font-size: 16px; }
+.cbsx-mtitle span { color: #a9a9b8; font-size: 12px; }
+.cbsx-mbtns { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+@media (max-height: 760px) {
+  .cbsx-mini.cbsx-large { --cell-w: 100px; --cell-h: 92px; }
+  .cbsx-large .cbsx-hint { -webkit-line-clamp: 3; }
+}
+`;
+  const styleEl = document.createElement('style');
+  styleEl.id = 'cbsx-style';
+  styleEl.textContent = CSS;
+  (document.head || document.documentElement).appendChild(styleEl);
+
+  // ------------------------------------------------------------------ storage
+  // Userscript manager storage (GM.* or GM_*), or the site's localStorage when neither is granted.
+  const gm4 = typeof GM !== 'undefined' && GM && typeof GM.getValue === 'function';
+  const gm3 = typeof GM_getValue === 'function';
+  const LS = 'cbsx:';
+  const store = {
+    async get(k) {
+      try {
+        if (gm4) return await GM.getValue(k);
+        if (gm3) return GM_getValue(k);
+        const raw = localStorage.getItem(LS + k);
+        return raw == null ? undefined : JSON.parse(raw);
+      } catch (e) {
+        console.warn('[CbS Snapshots] storage read failed', e);
+        return undefined;
+      }
+    },
+    async set(k, v) {
+      try {
+        // Stored as plain JSON-compatible data so every manager can keep it.
+        const plain = JSON.parse(JSON.stringify(v));
+        if (gm4) await GM.setValue(k, plain);
+        else if (gm3) GM_setValue(k, plain);
+        else localStorage.setItem(LS + k, JSON.stringify(plain));
+      } catch (e) {
+        console.warn('[CbS Snapshots] storage write failed', e);
+      }
+    },
+    async keys() {
+      try {
+        if (gm4 && typeof GM.listValues === 'function') return await GM.listValues();
+        if (gm3 && typeof GM_listValues === 'function') return GM_listValues();
+        return Object.keys(localStorage).filter((k) => k.startsWith(LS)).map((k) => k.slice(LS.length));
+      } catch {
+        return [];
+      }
+    },
+    async remove(k) {
+      try {
+        if (gm4 && typeof GM.deleteValue === 'function') await GM.deleteValue(k);
+        else if (gm3 && typeof GM_deleteValue === 'function') GM_deleteValue(k);
+        else localStorage.removeItem(LS + k);
+      } catch {}
+    },
+  };
+  const PUZZLE_PREFIX = 'p:';
+  const SETTINGS_KEY = 'settings';
+  const MAX_PUZZLES = 120;
+
+  // ------------------------------------------------------------------ colours
+  // Colour keys: "t1".."t6" are the game's own tag colours, "x0".."x15" are ours.
+  const TAG_FALLBACK = [null, '#f7d81c', '#ff3b30', '#32d74b', '#ff9500', '#ff2bd6', '#2fd8ff'];
+  const TAG_NAMES = ['none', 'yellow', 'red', 'green', 'orange', 'magenta', 'cyan'];
+  const EXTRA = [
+    ['#ffe14d', 'yellow'],
+    ['#ff9f1a', 'orange'],
+    ['#ff4040', 'red'],
+    ['#ff8fc7', 'pink'],
+    ['#e040fb', 'magenta'],
+    ['#9c6bff', 'purple'],
+    ['#3f6fff', 'blue'],
+    ['#6ccfff', 'sky'],
+    ['#22e5e5', 'cyan'],
+    ['#0fa898', 'teal'],
+    ['#3ddc5a', 'green'],
+    ['#c6f432', 'lime'],
+    ['#a0703c', 'brown'],
+    ['#e8d3a8', 'beige'],
+    ['#f5f5f5', 'white'],
+    ['#8a909a', 'gray'],
+  ];
+  const colorCss = (k) => {
+    if (!k) return 'transparent';
+    const n = Number(k.slice(1));
+    return k[0] === 't' ? `var(--tag-color-${n}, ${TAG_FALLBACK[n]})` : EXTRA[n]?.[0] || '#fff';
+  };
+  const colorName = (k) => (!k ? 'none' : k[0] === 't' ? TAG_NAMES[Number(k.slice(1))] : EXTRA[Number(k.slice(1))]?.[1]);
+
+  // ------------------------------------------------------------------ helpers
+  const esc = (s) =>
+    String(s ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
+  const clone = (o) => JSON.parse(JSON.stringify(o ?? null));
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const leftHanded = () => document.body.classList.contains('left-handed');
+  const freeCorner = () => (leftHanded() ? 'bottom-right' : 'bottom-left');
+  const freeArrow = () => (leftHanded() ? '↘' : '↙');
+  const hash = (s) => {
+    let h = 0x811c9dc5;
+    for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193);
+    return (h >>> 0).toString(36);
+  };
+  const cap = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
+  const isOurs = (n) => n instanceof Element && !!n.closest('[data-cbsx]');
+
+  // ------------------------------------------------------------------ reading the board
+  const TAG_RE = /--tag-color:\s*var\(--tag-color-(\d+)\)/;
+  const tagIndex = (el) => {
+    const m = el ? TAG_RE.exec(el.getAttribute('style') || '') : null;
+    return m ? Number(m[1]) : 0;
+  };
+
+  function readBoard() {
+    const grid = document.getElementById('grid');
+    if (!grid) return null;
+    let els = [...grid.querySelectorAll('.card-container > .card')];
+    if (!els.length) els = [...grid.querySelectorAll('.card')];
+    if (!els.length) return null;
+    const cards = els.map((el, idx) => {
+      const text = (sel) => (el.querySelector(sel)?.textContent || '').trim();
+      let coord = text('.coord');
+      if (!/^[A-Z]\d+$/.test(coord)) coord = String.fromCharCode(65 + (idx % 4)) + (Math.floor(idx / 4) + 1);
+      const flipped = el.classList.contains('flipped');
+      let status = null;
+      if (flipped) {
+        if (el.classList.contains('criminal') || el.querySelector('.card-back.criminal')) status = 'criminal';
+        else if (el.classList.contains('innocent') || el.querySelector('.card-back.innocent')) status = 'innocent';
+      }
+      const tagEls = el.querySelectorAll('.tag');
+      return {
+        el,
+        container: el.closest('.card-container') || el.parentElement,
+        coord,
+        name: cap(text('h3.name') || text('.name')),
+        profession: text('.profession'),
+        face: text('.face'),
+        status,
+        tags: [tagIndex(tagEls[0]), tagIndex(tagEls[1])],
+        hint: flipped ? text('.hint:not(.flavour)') || text('.hint') : '',
+      };
+    });
+    if (!cards.some((c) => c.name)) return null; // not rendered yet
+    const cols = Math.max(...cards.map((c) => c.coord.charCodeAt(0) - 64));
+    const rows = Math.max(...cards.map((c) => Number(c.coord.slice(1))));
+    return {
+      grid,
+      cards,
+      cols,
+      rows,
+      // Same people in the same seats = same puzzle, whatever URL it came from.
+      key: hash(cards.map((c) => `${c.coord}:${c.name}/${c.profession}`).join('|')),
+    };
+  }
+
+  // ------------------------------------------------------------------ state
+  let board = null;
+  let key = null;
+  let loadingKey = null;
+  let data = null; // { marks: {coord: colourKey}, origins: {coord: [colourKey]}, snapshots: [], updatedAt }
+  let settings = { rightClick: false, autoSnap: true, restoreTags: true, collapsed: false, pos: null };
+  let restoring = null; // { stop: boolean }
+  let undoSnap = null;
+  let panelEl = null;
+  let menuEl = null;
+  let modalEl = null;
+  let showSettings = false;
+
+  const save = () => {
+    if (!data || !key) return;
+    data.updatedAt = Date.now();
+    store.set(PUZZLE_PREFIX + key, data);
+  };
+  const saveSettings = () => store.set(SETTINGS_KEY, settings);
+
+  async function loadData(k) {
+    loadingKey = k;
+    const stored = await store.get(PUZZLE_PREFIX + k);
+    if (loadingKey !== k) return;
+    data = Object.assign({ marks: {}, origins: {}, snapshots: [] }, stored || {});
+    undoSnap = null;
+    renderOverlays();
+    renderPanel();
+    prune(k);
+  }
+
+  async function prune(current) {
+    const keys = (await store.keys()).filter((k) => k.startsWith(PUZZLE_PREFIX) && k !== PUZZLE_PREFIX + current);
+    if (keys.length < MAX_PUZZLES) return;
+    const dated = await Promise.all(keys.map(async (k) => [k, (await store.get(k))?.updatedAt || 0]));
+    dated.sort((a, b) => b[1] - a[1]);
+    for (const [k] of dated.slice(MAX_PUZZLES - 1)) await store.remove(k);
+  }
+
+  // ------------------------------------------------------------------ sync loop
+  let syncQueued = false;
+  function queueSync() {
+    if (syncQueued) return;
+    syncQueued = true;
+    setTimeout(() => {
+      syncQueued = false;
+      sync();
+    }, 60);
+  }
+
+  function sync() {
+    board = readBoard();
+    if (!board) {
+      if (panelEl) panelEl.hidden = true;
+      return;
+    }
+    ensurePanel();
+    panelEl.hidden = false;
+    if (board.key !== key) {
+      key = board.key;
+      data = null;
+      closeMenu();
+      closeModal();
+      loadData(key);
+      return;
+    }
+    if (data) renderOverlays();
+  }
+
+  // ------------------------------------------------------------------ overlays on the live board
+  function renderOverlays() {
+    if (!board || !data) return;
+    const lh = leftHanded();
+    for (const c of board.cards) {
+      const host = c.container;
+      if (!host) continue;
+      let ov = host.querySelector(':scope > .cbsx-ov');
+      const mark = data.marks[c.coord];
+      const origins = data.origins[c.coord] || [];
+      if (!mark && !origins.length) {
+        ov?.remove();
+        continue;
+      }
+      if (!ov) {
+        ov = document.createElement('div');
+        ov.className = 'cbsx-ov';
+        ov.dataset.cbsx = '';
+        host.appendChild(ov);
+      }
+      const geo =
+        c.el.offsetParent === host
+          ? [c.el.offsetLeft, c.el.offsetTop, c.el.offsetWidth, c.el.offsetHeight]
+          : [0, 0, host.clientWidth, host.clientHeight];
+      const radius = getComputedStyle(c.el).borderTopLeftRadius || '8px';
+      const sig = [geo.join(','), radius, mark, origins.join('|'), lh].join(';');
+      if (ov.dataset.sig === sig) continue;
+      ov.dataset.sig = sig;
+      Object.assign(ov.style, {
+        left: geo[0] + 'px',
+        top: geo[1] + 'px',
+        width: geo[2] + 'px',
+        height: geo[3] + 'px',
+        borderRadius: radius,
+      });
+      ov.innerHTML =
+        (mark ? `<div class="cbsx-corner" style="--c:${colorCss(mark)}"></div>` : '') +
+        (origins.length
+          ? `<div class="cbsx-ring" style="--c:${colorCss(origins[0])}"></div>` +
+            `<div class="cbsx-stars">${origins.map((o) => `<span style="--c:${colorCss(o)}">★</span>`).join('')}</div>`
+          : '');
+    }
+  }
+
+  // ------------------------------------------------------------------ snapshots
+  function makeSnapshot(name, auto) {
+    const b = readBoard() || board;
+    return {
+      id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+      name,
+      auto: !!auto,
+      at: Date.now(),
+      cols: b.cols,
+      rows: b.rows,
+      cards: b.cards.map((c) => ({
+        coord: c.coord,
+        name: c.name,
+        profession: c.profession,
+        face: c.face,
+        status: c.status,
+        tags: [...c.tags],
+        hint: c.hint,
+      })),
+      marks: clone(data.marks),
+      origins: clone(data.origins),
+    };
+  }
+
+  function takeSnapshot(name, auto) {
+    if (!data || !board) return null;
+    const known = board.cards.filter((c) => c.status).length;
+    const snap = makeSnapshot(name || `Snapshot ${data.snapshots.length + 1} · ${known} known`, auto);
+    data.snapshots.unshift(snap);
+    save();
+    renderPanel();
+    flash(`Saved “${snap.name}”`);
+    return snap;
+  }
+
+  const stats = (s) => ({
+    innocent: s.cards.filter((c) => c.status === 'innocent').length,
+    criminal: s.cards.filter((c) => c.status === 'criminal').length,
+    tags: s.cards.reduce((n, c) => n + (c.tags[0] ? 1 : 0) + (c.tags[1] ? 1 : 0), 0),
+    marks: Object.keys(s.marks || {}).length,
+    origins: Object.values(s.origins || {}).reduce((n, a) => n + a.length, 0),
+  });
+
+  // ---- setting the game's own corner tags
+  // Replays the player's gesture: press and hold on the top or bottom half of the card (the game
+  // opens its colour picker after 250 ms), move 35 px per colour, release. The events reuse the real
+  // mouse's pointer id, so the game's setPointerCapture call works without touching page code.
+  const HOLD_MS = 300;
+  const STEP_PX = 35;
+  let mousePointerId = null;
+  const notePointer = (e) => {
+    if (e.isTrusted && e.pointerType === 'mouse') mousePointerId = e.pointerId;
+  };
+  window.addEventListener('pointerdown', notePointer, true);
+  window.addEventListener('pointermove', notePointer, true);
+  const mouseId = () => mousePointerId ?? (/firefox/i.test(navigator.userAgent) ? 0 : 1);
+
+  async function setGameTag(coord, corner, color) {
+    const card = readBoard()?.cards.find((c) => c.coord === coord)?.el;
+    if (!card) return false;
+    const r = card.getBoundingClientRect();
+    const x = r.left + r.width / 2;
+    const y = r.top + r.height * (corner === 0 ? 0.25 : 0.75);
+    const id = mouseId();
+    const ev = (type, cy, buttons) =>
+      new PointerEvent(type, {
+        bubbles: true,
+        cancelable: true,
+        composed: true,
+        pointerId: id,
+        pointerType: 'mouse',
+        isPrimary: true,
+        button: type === 'pointermove' ? -1 : 0,
+        buttons,
+        clientX: x,
+        clientY: cy,
+      });
+    const findPicker = () =>
+      card.parentElement?.querySelector(".color-picker input[type='range']") || document.querySelector(".color-picker input[type='range']");
+    let released = false;
+    try {
+      card.dispatchEvent(ev('pointerdown', y, 1));
+      let picker = null;
+      for (let i = 0; i < 16 && !picker; i++) {
+        await sleep(i === 0 ? HOLD_MS : 25);
+        picker = findPicker();
+      }
+      if (!picker) return false;
+      const targetY = y + (color - Number(picker.value || 0)) * STEP_PX;
+      card.dispatchEvent(ev('pointermove', targetY, 1));
+      await sleep(30);
+      window.dispatchEvent(ev('pointerup', targetY, 0));
+      released = true;
+      return true;
+    } finally {
+      if (!released) window.dispatchEvent(ev('pointercancel', y, 0));
+    }
+  }
+
+  const tagDiffs = (snap) => {
+    const want = Object.fromEntries(snap.cards.map((c) => [c.coord, c.tags]));
+    const out = [];
+    for (const c of readBoard()?.cards || []) {
+      const w = want[c.coord];
+      if (!w) continue;
+      for (const corner of [0, 1]) if ((c.tags[corner] || 0) !== (w[corner] || 0)) out.push({ coord: c.coord, corner, color: w[corner] || 0 });
+    }
+    return out;
+  };
+
+  async function restoreSnapshot(snap, { isUndo = false } = {}) {
+    if (restoring || !data) return;
+    if (!isUndo) undoSnap = makeSnapshot('Before restore', true);
+    data.marks = clone(snap.marks) || {};
+    data.origins = clone(snap.origins) || {};
+    save();
+    renderOverlays();
+    closeModal();
+
+    let failed = [];
+    if (settings.restoreTags) {
+      restoring = { stop: false };
+      renderPanel();
+      for (let pass = 0; pass < 2 && !restoring.stop; pass++) {
+        const todo = tagDiffs(snap);
+        if (!todo.length) break;
+        for (let i = 0; i < todo.length && !restoring.stop; i++) {
+          setStatus(`Setting the game's corner tags… ${i + 1}/${todo.length}`, false, [{ act: 'stop', label: 'Stop' }]);
+          await setGameTag(todo[i].coord, todo[i].corner, todo[i].color);
+          await sleep(80);
+        }
+      }
+      const stopped = restoring.stop;
+      restoring = null;
+      failed = tagDiffs(snap);
+      if (stopped) {
+        setStatus('Stopped. Some of the game\u2019s corner tags were not restored.', true, undoAction(isUndo));
+        renderPanel();
+        return;
+      }
+    }
+    renderPanel();
+    if (failed.length) {
+      const list = failed.map((f) => `${f.coord} ${f.corner ? 'bottom' : 'top'} → ${TAG_NAMES[f.color]}`).join(', ');
+      setStatus(`Restored, except these game corners (set them by hand): ${list}`, true, undoAction(isUndo));
+    } else {
+      setStatus(isUndo ? 'Undone.' : `Restored “${snap.name}”.`, true, undoAction(isUndo));
+    }
+  }
+  const undoAction = (isUndo) => (!isUndo && undoSnap ? [{ act: 'undo', label: '↶ Undo' }] : []);
+
+  // ------------------------------------------------------------------ mini board (snapshot view)
+  function boardHTML(snap, large) {
+    const byCoord = Object.fromEntries(snap.cards.map((c) => [c.coord, c]));
+    let cells = '';
+    for (let r = 1; r <= snap.rows; r++) {
+      for (let ci = 0; ci < snap.cols; ci++) {
+        const coord = String.fromCharCode(65 + ci) + r;
+        const c = byCoord[coord];
+        if (!c) {
+          cells += '<div class="cbsx-cell cbsx-empty"></div>';
+          continue;
+        }
+        const mark = snap.marks?.[coord];
+        const ors = snap.origins?.[coord] || [];
+        const tip = [
+          `${coord} ${c.name} (${c.profession})`,
+          c.status ? c.status : 'unknown',
+          c.tags[0] ? `top: ${TAG_NAMES[c.tags[0]]}` : '',
+          c.tags[1] ? `bottom: ${TAG_NAMES[c.tags[1]]}` : '',
+          mark ? `${freeCorner()}: ${colorName(mark)}` : '',
+          ors.length ? `★ speculation start: ${ors.map(colorName).join(', ')}` : '',
+          c.hint ? `“${c.hint}”` : '',
+        ]
+          .filter(Boolean)
+          .join('\n');
+        cells +=
+          `<div class="cbsx-cell${c.status ? ' cbsx-' + c.status : ''}" title="${esc(tip)}">` +
+          (large ? `<span class="cbsx-coord">${coord}</span><span class="cbsx-face">${esc(c.face)}</span>` : '') +
+          `<span class="cbsx-name">${esc(c.name)}</span>` +
+          (large ? `<span class="cbsx-prof">${esc(c.profession)}</span>` : '') +
+          (large && c.hint ? `<span class="cbsx-hint">${esc(c.hint)}</span>` : '') +
+          (c.tags[0] ? `<i class="cbsx-tri cbsx-t0" style="--c:${colorCss('t' + c.tags[0])}"></i>` : '') +
+          (c.tags[1] ? `<i class="cbsx-tri cbsx-t1" style="--c:${colorCss('t' + c.tags[1])}"></i>` : '') +
+          (mark ? `<i class="cbsx-tri cbsx-tx" style="--c:${colorCss(mark)}"></i>` : '') +
+          (ors.length
+            ? `<i class="cbsx-mring" style="--c:${colorCss(ors[0])}"></i><span class="cbsx-mstars">${ors
+                .map((o) => `<b style="--c:${colorCss(o)}">★</b>`)
+                .join('')}</span>`
+            : '') +
+          '</div>';
+      }
+    }
+    return `<div class="cbsx-mini${large ? ' cbsx-large' : ''}" style="--cols:${snap.cols}">${cells}</div>`;
+  }
+
+  // ------------------------------------------------------------------ card menu
+  const swatch = (act, k, on) =>
+    `<button class="cbsx-swatch${on ? ' cbsx-on' : ''}${k ? '' : ' cbsx-none'}" data-act="${act}" data-k="${k}" title="${esc(
+      colorName(k),
+    )}" style="--c:${colorCss(k)}"></button>`;
+
+  function openMenu(card, x, y) {
+    closeMenu();
+    if (!data) return;
+    const mark = data.marks[card.coord];
+    const ors = data.origins[card.coord] || [];
+    menuEl = document.createElement('div');
+    menuEl.className = 'cbsx-menu cbsx-ui';
+    menuEl.dataset.cbsx = '';
+    menuEl.dataset.coord = card.coord;
+    menuEl.innerHTML = `
+      <div class="cbsx-mh"><b>${esc(card.name || card.coord)}</b><span>${esc(card.profession)} · ${card.coord}</span></div>
+      <div class="cbsx-ml">${freeArrow()} ${freeCorner()} corner <small>pairs, connections</small></div>
+      <div class="cbsx-sw">${swatch('mark', '', !mark)}${EXTRA.map((_, i) => swatch('mark', 'x' + i, mark === 'x' + i)).join('')}</div>
+      <div class="cbsx-ml">★ Speculation starts here <small>click again removes</small></div>
+      <div class="cbsx-sw">${[1, 2, 3, 4, 5, 6].map((n) => swatch('origin', 't' + n, ors.includes('t' + n))).join('')}</div>
+      <div class="cbsx-sw cbsx-sw-sm">${EXTRA.map((_, i) => swatch('origin', 'x' + i, ors.includes('x' + i))).join('')}</div>
+      <div class="cbsx-mf"><button data-act="clear-card">Clear this card</button><button data-act="snap">📸 Snapshot</button></div>`;
+    document.body.appendChild(menuEl);
+    const r = menuEl.getBoundingClientRect();
+    menuEl.style.left = Math.max(4, Math.min(x + 6, innerWidth - r.width - 4)) + 'px';
+    menuEl.style.top = Math.max(4, Math.min(y + 6, innerHeight - r.height - 4)) + 'px';
+    menuEl.addEventListener('click', onMenuClick);
+  }
+
+  function closeMenu() {
+    menuEl?.remove();
+    menuEl = null;
+  }
+
+  function onMenuClick(e) {
+    const btn = e.target.closest('[data-act]');
+    if (!btn || !data) return;
+    const coord = menuEl.dataset.coord;
+    const card = board?.cards.find((c) => c.coord === coord);
+    const k = btn.dataset.k;
+    switch (btn.dataset.act) {
+      case 'mark':
+        if (k) data.marks[coord] = k;
+        else delete data.marks[coord];
+        break;
+      case 'origin': {
+        const list = data.origins[coord] || [];
+        if (list.includes(k)) {
+          data.origins[coord] = list.filter((x) => x !== k);
+        } else {
+          if (settings.autoSnap) takeSnapshot(`Before ★ ${colorName(k)} · ${card?.name || coord}`, true);
+          data.origins[coord] = [...list, k];
+        }
+        if (!data.origins[coord].length) delete data.origins[coord];
+        break;
+      }
+      case 'clear-card':
+        delete data.marks[coord];
+        delete data.origins[coord];
+        break;
+      case 'snap':
+        takeSnapshot();
+        break;
+      default:
+        return;
+    }
+    save();
+    renderOverlays();
+    renderPanel();
+    closeMenu();
+  }
+
+  // ------------------------------------------------------------------ floating panel
+  function ensurePanel() {
+    if (panelEl?.isConnected) return;
+    panelEl = document.createElement('div');
+    panelEl.className = 'cbsx-panel cbsx-ui';
+    panelEl.dataset.cbsx = '';
+    panelEl.innerHTML = `
+      <div class="cbsx-ph" title="Drag to move">
+        <span class="cbsx-title">📸 Board snapshots</span>
+        <button data-act="settings" title="Settings">⚙</button>
+        <button data-act="collapse" class="cbsx-collapse" title="Collapse">–</button>
+      </div>
+      <div class="cbsx-pb">
+        <div class="cbsx-row">
+          <button data-act="snap" class="cbsx-primary" title="Alt+S">📸 Snapshot</button>
+          <button data-act="clear-marks" class="cbsx-clear-marks"></button>
+          <button data-act="clear-origins" title="Remove every ★ speculation start">Clear ★</button>
+        </div>
+        <div class="cbsx-status" hidden></div>
+        <div class="cbsx-settings" hidden>
+          <label><input type="checkbox" data-set="rightClick"> Right-click also opens this menu (replaces the game's own right-click, which sets the top-right tag)</label>
+          <label><input type="checkbox" data-set="autoSnap"> Take a snapshot automatically when a ★ speculation starts</label>
+          <label><input type="checkbox" data-set="restoreTags"> Restore also puts the game's own corner tags back</label>
+        </div>
+        <div class="cbsx-list"></div>
+        <div class="cbsx-help"><b>Alt+click</b> a card for the <span class="cbsx-free"></span> corner and ★ speculation start.</div>
+      </div>`;
+    document.body.appendChild(panelEl);
+    panelEl.addEventListener('click', onPanelClick);
+    panelEl.addEventListener('change', onPanelChange);
+    panelEl.querySelector('.cbsx-ph').addEventListener('pointerdown', startDrag);
+    applyPanelPos();
+    renderPanel();
+  }
+
+  function renderPanel() {
+    if (!panelEl) return;
+    panelEl.classList.toggle('cbsx-collapsed', !!settings.collapsed);
+    panelEl.querySelector('.cbsx-collapse').textContent = settings.collapsed ? '+' : '–';
+    panelEl.querySelector('.cbsx-clear-marks').textContent = `Clear ${freeArrow()}`;
+    panelEl.querySelector('.cbsx-clear-marks').title = `Remove every ${freeCorner()} corner mark`;
+    panelEl.querySelector('.cbsx-free').textContent = `${freeArrow()} ${freeCorner()}`;
+    panelEl.querySelector('.cbsx-settings').hidden = !showSettings;
+    for (const box of panelEl.querySelectorAll('[data-set]')) box.checked = !!settings[box.dataset.set];
+    for (const b of panelEl.querySelectorAll('.cbsx-row button')) b.disabled = !data || !!restoring;
+    const list = panelEl.querySelector('.cbsx-list');
+    if (!data) {
+      list.innerHTML = '<div class="cbsx-empty-list">Loading…</div>';
+      return;
+    }
+    if (!data.snapshots.length) {
+      list.innerHTML = '<div class="cbsx-empty-list">No snapshots yet for this puzzle.</div>';
+      return;
+    }
+    const time = (t) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    list.innerHTML = data.snapshots
+      .map((s) => {
+        const st = stats(s);
+        return `<div class="cbsx-item${s.auto ? ' cbsx-auto' : ''}" data-id="${s.id}">
+          <div class="cbsx-thumb" data-act="view" title="Click to enlarge">${boardHTML(s, false)}</div>
+          <div class="cbsx-meta">
+            <input class="cbsx-name-in" data-rename value="${esc(s.name)}" spellcheck="false">
+            <div class="cbsx-sub">${time(s.at)} · <span class="cbsx-g">${st.innocent} innocent</span> · <span class="cbsx-r">${st.criminal} criminal</span><br>${st.tags} corner tags · ${st.marks} ${freeArrow()} · ${st.origins} ★</div>
+            <div class="cbsx-btns">
+              <button data-act="restore"${restoring ? ' disabled' : ''}>Restore</button>
+              <button data-act="view">View</button>
+              <button data-act="delete">Delete</button>
+            </div>
+          </div>
+        </div>`;
+      })
+      .join('');
+  }
+
+  let statusTimer = null;
+  function setStatus(text, sticky, actions = []) {
+    if (!panelEl) return;
+    const el = panelEl.querySelector('.cbsx-status');
+    clearTimeout(statusTimer);
+    el.hidden = false;
+    el.innerHTML = `<span>${esc(text)}</span>${actions.map((a) => `<button data-act="${a.act}">${esc(a.label)}</button>`).join('')}${
+      sticky ? '<button data-act="dismiss" title="Dismiss">✕</button>' : ''
+    }`;
+    if (!sticky && !actions.length) statusTimer = setTimeout(() => (el.hidden = true), 2500);
+  }
+  const flash = (text) => setStatus(text, false);
+
+  const armed = new WeakMap();
+  function confirmClick(btn, label) {
+    const t = armed.get(btn);
+    if (t && Date.now() - t < 3000) return true;
+    armed.set(btn, Date.now());
+    const old = btn.textContent;
+    btn.textContent = label;
+    setTimeout(() => {
+      if (btn.isConnected && btn.textContent === label) btn.textContent = old;
+    }, 3000);
+    return false;
+  }
+
+  function onPanelClick(e) {
+    const btn = e.target.closest('[data-act]');
+    if (!btn) return;
+    const item = btn.closest('.cbsx-item');
+    const snap = item && data?.snapshots.find((s) => s.id === item.dataset.id);
+    switch (btn.dataset.act) {
+      case 'collapse':
+        settings.collapsed = !settings.collapsed;
+        saveSettings();
+        renderPanel();
+        clampPanel();
+        break;
+      case 'settings':
+        showSettings = !showSettings;
+        renderPanel();
+        break;
+      case 'snap':
+        takeSnapshot();
+        break;
+      case 'clear-marks':
+        if (!data || !confirmClick(btn, 'Sure?')) return;
+        data.marks = {};
+        save();
+        renderOverlays();
+        flash(`Cleared every ${freeArrow()} mark`);
+        renderPanel();
+        break;
+      case 'clear-origins':
+        if (!data || !confirmClick(btn, 'Sure?')) return;
+        data.origins = {};
+        save();
+        renderOverlays();
+        flash('Cleared every ★');
+        renderPanel();
+        break;
+      case 'restore':
+        if (snap) restoreSnapshot(snap);
+        break;
+      case 'view':
+        if (snap) openModal(snap);
+        break;
+      case 'delete':
+        if (!snap || !confirmClick(btn, 'Sure?')) return;
+        data.snapshots = data.snapshots.filter((s) => s !== snap);
+        save();
+        renderPanel();
+        break;
+      case 'stop':
+        if (restoring) restoring.stop = true;
+        break;
+      case 'undo':
+        if (undoSnap) {
+          const u = undoSnap;
+          undoSnap = null;
+          restoreSnapshot(u, { isUndo: true });
+        }
+        break;
+      case 'dismiss':
+        panelEl.querySelector('.cbsx-status').hidden = true;
+        break;
+    }
+  }
+
+  function onPanelChange(e) {
+    const t = e.target;
+    if (t.dataset.set) {
+      settings[t.dataset.set] = t.checked;
+      saveSettings();
+    } else if (t.hasAttribute('data-rename')) {
+      const snap = data?.snapshots.find((s) => s.id === t.closest('.cbsx-item')?.dataset.id);
+      if (snap) {
+        snap.name = t.value.trim() || snap.name;
+        save();
+      }
+    }
+  }
+
+  // ---- dragging / position
+  function applyPanelPos() {
+    if (!panelEl) return;
+    if (settings.pos) {
+      panelEl.style.left = settings.pos.x + 'px';
+      panelEl.style.top = settings.pos.y + 'px';
+      panelEl.style.right = panelEl.style.bottom = 'auto';
+      clampPanel();
+    }
+  }
+  function clampPanel() {
+    if (!panelEl || !settings.pos) return;
+    const r = panelEl.getBoundingClientRect();
+    const x = Math.max(0, Math.min(settings.pos.x, innerWidth - r.width));
+    const y = Math.max(0, Math.min(settings.pos.y, innerHeight - 40));
+    panelEl.style.left = x + 'px';
+    panelEl.style.top = y + 'px';
+  }
+  function startDrag(e) {
+    if (e.button !== 0 || e.target.closest('button')) return;
+    const r = panelEl.getBoundingClientRect();
+    const ox = e.clientX - r.left;
+    const oy = e.clientY - r.top;
+    const head = e.currentTarget;
+    head.setPointerCapture?.(e.pointerId);
+    const move = (ev) => {
+      settings.pos = { x: ev.clientX - ox, y: ev.clientY - oy };
+      panelEl.style.right = panelEl.style.bottom = 'auto';
+      panelEl.style.left = settings.pos.x + 'px';
+      panelEl.style.top = settings.pos.y + 'px';
+    };
+    const up = () => {
+      head.removeEventListener('pointermove', move);
+      head.removeEventListener('pointerup', up);
+      head.removeEventListener('pointercancel', up);
+      clampPanel();
+      saveSettings();
+    };
+    head.addEventListener('pointermove', move);
+    head.addEventListener('pointerup', up);
+    head.addEventListener('pointercancel', up);
+    e.preventDefault();
+  }
+
+  // ------------------------------------------------------------------ enlarged view
+  function openModal(snap) {
+    closeModal();
+    const st = stats(snap);
+    modalEl = document.createElement('div');
+    modalEl.className = 'cbsx-modal cbsx-ui';
+    modalEl.dataset.cbsx = '';
+    modalEl.innerHTML = `<div class="cbsx-mbox">
+        <div class="cbsx-mtitle"><b>${esc(snap.name)}</b><span>${new Date(snap.at).toLocaleString()} · ${st.innocent} innocent · ${
+          st.criminal
+        } criminal</span></div>
+        ${boardHTML(snap, true)}
+        <div class="cbsx-mbtns"><button data-act="restore" class="cbsx-primary"${restoring ? ' disabled' : ''}>Restore this snapshot</button><button data-act="close">Close</button></div>
+      </div>`;
+    document.body.appendChild(modalEl);
+    modalEl.addEventListener('click', (e) => {
+      const act = e.target.closest('[data-act]')?.dataset.act;
+      if (act === 'restore') restoreSnapshot(snap);
+      else if (act === 'close' || e.target === modalEl) closeModal();
+    });
+  }
+  function closeModal() {
+    modalEl?.remove();
+    modalEl = null;
+  }
+
+  // ------------------------------------------------------------------ input handling
+  function cardFromEvent(e) {
+    if (!board || !(e.target instanceof Element) || isOurs(e.target)) return null;
+    if (!board.grid.contains(e.target)) return null;
+    return board.cards.find((c) => c.container?.contains(e.target)) || null;
+  }
+  const isTrigger = (e) => (e.button === 0 && e.altKey) || (e.button === 2 && settings.rightClick && !e.shiftKey);
+
+  window.addEventListener(
+    'pointerdown',
+    (e) => {
+      if (menuEl && !menuEl.contains(e.target)) closeMenu();
+      if (!isTrigger(e)) return;
+      board = readBoard() || board;
+      const card = cardFromEvent(e);
+      if (!card) return;
+      // Keep the game from starting its own press-and-hold gesture.
+      e.stopPropagation();
+      e.preventDefault();
+      openMenu(card, e.clientX, e.clientY);
+    },
+    true,
+  );
+  for (const type of ['mousedown', 'pointerup', 'mouseup', 'click']) {
+    window.addEventListener(
+      type,
+      (e) => {
+        if (isTrigger(e) && cardFromEvent(e)) {
+          e.stopPropagation();
+          e.preventDefault();
+        }
+      },
+      true,
+    );
+  }
+  window.addEventListener(
+    'contextmenu',
+    (e) => {
+      if (settings.rightClick && !e.shiftKey && cardFromEvent(e)) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    },
+    true,
+  );
+  window.addEventListener(
+    'keydown',
+    (e) => {
+      if (e.key === 'Escape') {
+        if (menuEl || modalEl) {
+          closeMenu();
+          closeModal();
+          e.stopPropagation();
+        }
+        return;
+      }
+      const typing = e.target instanceof Element && e.target.closest('input, textarea, [contenteditable=""], [contenteditable="true"]');
+      if (e.code === 'KeyS' && e.altKey && !e.ctrlKey && !e.metaKey && !typing && board && data) {
+        e.preventDefault();
+        e.stopPropagation();
+        takeSnapshot();
+      }
+    },
+    true,
+  );
+  window.addEventListener('resize', () => {
+    closeMenu();
+    clampPanel();
+    queueSync();
+  });
+  window.addEventListener('scroll', closeMenu, true);
+
+  // Watch the game re-render; ignore changes we made ourselves.
+  new MutationObserver((muts) => {
+    for (const m of muts) {
+      if (isOurs(m.target)) continue;
+      if (m.type === 'childList' && [...m.addedNodes, ...m.removedNodes].every(isOurs)) continue;
+      queueSync();
+      return;
+    }
+  }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'style'] });
+
+  // ------------------------------------------------------------------ start
+  store.get(SETTINGS_KEY).then((s) => {
+    if (s) settings = Object.assign(settings, s);
+    applyPanelPos();
+    renderPanel();
+    sync();
+  });
+  sync();
+})();

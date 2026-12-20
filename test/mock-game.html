@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<!-- Test stand-in for cluesbysam.com: same class names the extension reads, not the real game. -->
+<html><head><meta charset="utf-8"><title>Mock Clues by Sam</title>
+<style>
+  :root { --tag-color-1:#ffee00; --tag-color-2:#ff1a1a; --tag-color-3:#22ff22; --tag-color-4:#ff8800; --tag-color-5:#ff00ff; --tag-color-6:#00ffff; }
+  body { background:#1d1d23; color:#eee; font-family: system-ui, sans-serif; margin:0; }
+  #grid { display:grid; grid-template-columns:repeat(4,136px); gap:10px; justify-content:center; padding:20px; }
+  .card-container { height:180px; }
+  .card { position:relative; height:100%; border-radius:8px; background:#33333b; border:2px solid #44444e; display:flex; flex-direction:column; align-items:center; justify-content:center; overflow:hidden; user-select:none; }
+  .card.flipped.innocent { background:#2a6040; border-color:#3c8a5a; }
+  .card.flipped.criminal { background:#6a2234; border-color:#8a3048; }
+  .coord { position:absolute; top:4px; left:6px; font-size:12px; color:#aaa; }
+  .face { font-size:30px; } h3.name { margin:2px 0 0; font-size:22px; } .profession { margin:0; font-size:15px; }
+  .hint { font-size:12px; text-align:center; padding:0 6px; margin:4px 0 0; }
+  .tag { position:absolute; right:0; width:34px; height:34px; background:var(--tag-color, transparent); }
+  .tag.t0 { top:0; clip-path:polygon(0 0,100% 0,100% 100%); } .tag.t1 { bottom:0; clip-path:polygon(100% 0,100% 100%,0 100%); }
+  body.left-handed .tag { right:auto; left:0; }
+  body.left-handed .tag.t0 { clip-path:polygon(0 0,100% 0,0 100%); } body.left-handed .tag.t1 { clip-path:polygon(0 0,0 100%,100% 100%); }
+  .color-picker { position:absolute; right:-24px; top:0; background:#222; border:1px solid #888; padding:4px; z-index:30; }
+</style></head>
+<body>
+<div id="root"><div id="grid" class="card-grid"></div></div>
+<script>
+const P = [
+ ['A1','Amy','doctor','👩‍⚕️',null,'',[4,0]], ['B1','Betty','doctor','👩‍⚕️','innocent','Both criminal pilots are connected',[0,0]],
+ ['C1','Claire','doctor','👩‍⚕️',null,'',[0,4]], ['D1','Donald','pilot','👨‍✈️',null,'',[2,0]],
+ ['A2','Evie','guard','💂‍♀️',null,'',[0,0]], ['B2','Henry','teacher','👨‍🏫',null,'',[0,1]],
+ ['C2','Ivan','sleuth','🕵️',null,'',[0,5]], ['D2','Jerry','pilot','👨‍✈️','criminal','Both innocent teachers are connected',[0,0]],
+ ['A3','Klay','guard','💂',  'innocent','There are as many innocent painters as there are innocent sleuths',[0,0]],
+ ['B3','Lisa','teacher','👩‍🏫','innocent','Both criminal singers are connected',[0,0]],
+ ['C3','Mark','sleuth','🕵️','criminal','Both innocent guards are connected',[0,0]], ['D3','Nancy','pilot','👩‍✈️',null,'',[3,0]],
+ ['A4','Paula','guard','💂‍♀️',null,'',[0,0]], ['B4','Ronald','teacher','👨‍🏫',null,'',[0,1]],
+ ['C4','Sofia','sleuth','🕵️‍♀️',null,'',[0,5]], ['D4','Uma','painter','👩‍🎨','innocent','Column B has more innocents than any other column',[0,0]],
+ ['A5','Vince','singer','👨‍🎤','innocent','Both innocent doctors are connected',[0,0]], ['B5','Wally','singer','👨‍🎤',null,'',[2,6]],
+ ['C5','Xia','singer','👩‍🎤','criminal','Both criminal sleuths are connected',[0,0]], ['D5','Zach','singer','👨‍🎤',null,'',[3,6]],
+];
+const grid = document.getElementById('grid');
+const tagStyle = n => n ? `--tag-pattern:var(--tag-pattern-${n});--tag-color:var(--tag-color-${n});--tag-color-hover:var(--tag-color-${n})` : '--tag-pattern:none;--tag-pattern-size:auto';
+for (const [coord,name,prof,face,status,hint,tags] of P) {
+  const cc = document.createElement('div'); cc.className = 'card-container';
+  cc.innerHTML = `<div class="card ${status ? 'flipped ' + status : 'unflipped'}"><span class="coord">${coord}</span><span class="face">${face}</span>
+    <h3 class="name">${name}</h3><p class="profession">${prof}</p>${status ? `<p class="hint">${hint}</p>` : ''}
+    <div><div class="tag t0" style="${tagStyle(tags[0])}"></div><div class="tag t1" style="${tagStyle(tags[1])}"></div></div></div>`;
+  grid.appendChild(cc);
+}
+// Press-and-hold tag gesture, like the game: hold ~285 ms, drag 35 px per colour, release.
+window.gameLog = [];
+for (const card of document.querySelectorAll('.card')) {
+  // Like the real game: right-click sets the top corner tag.
+  card.addEventListener('contextmenu', e => {
+    e.preventDefault();
+    const tagEl = card.querySelectorAll('.tag')[0];
+    const cur = Number((/--tag-color-(\d)/.exec(tagEl.getAttribute('style')) || [0, 0])[1]);
+    tagEl.setAttribute('style', tagStyle(cur ? 0 : 1));
+    window.gameLog.push('contextmenu ' + card.querySelector('.coord').textContent);
+  });
+  card.addEventListener('pointerdown', e => {
+    if (e.button !== 0) return;
+    window.gameLog.push('pointerdown ' + e.button + ' ' + card.querySelector('.coord').textContent);
+    const r = card.getBoundingClientRect(); const corner = e.clientY < r.top + r.height / 2 ? 0 : 1;
+    const tagEl = card.querySelectorAll('.tag')[corner];
+    const cur = Number((/--tag-color-(\d)/.exec(tagEl.getAttribute('style')) || [0, 0])[1]);
+    let picker = null, y0 = e.clientY, active = true;
+    const timer = setTimeout(() => {
+      picker = document.createElement('div'); picker.className = 'color-picker';
+      picker.innerHTML = `<input type="range" min="0" max="6" value="${cur}">`; card.parentElement.appendChild(picker);
+    }, 285);
+    const move = ev => { if (picker) picker.firstChild.value = Math.max(0, Math.min(6, cur + Math.round((ev.clientY - y0) / 35))); };
+    const up = () => {
+      clearTimeout(timer); window.removeEventListener('pointermove', move, true); card.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up);
+      if (picker) { tagEl.setAttribute('style', tagStyle(Number(picker.firstChild.value))); picker.remove(); }
+      else window.gameLog.push('tap ' + card.querySelector('.coord').textContent);
+    };
+    card.setPointerCapture(e.pointerId);
+    card.addEventListener('pointermove', move); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
+  });
+}
+</script>
+</body></html>

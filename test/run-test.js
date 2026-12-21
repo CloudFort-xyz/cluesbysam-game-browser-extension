@@ -72,7 +72,7 @@ const check = (ok, msg) => {
   await menuPick('A1', 'origin', 't4');
   check((await page.locator('.cbsx-stars span').count()) === 1, 'speculation star drawn on A1');
   const firstName = await page.locator('.cbsx-item .cbsx-name-in').first().inputValue();
-  check(firstName === 'Before ★ orange · Amy', `auto snapshot named “${firstName}”`);
+  check(firstName === '★ orange starts · Amy', `auto snapshot named “${firstName}”`);
 
   // --- manual snapshot (Alt+S)
   await page.mouse.click(10, 10);
@@ -116,7 +116,8 @@ const check = (ok, msg) => {
   // --- restore the auto snapshot (before the speculation): marks, no star
   await page.locator('.cbsx-item [data-act="restore"]').nth(1).click();
   await page.waitForFunction(() => /Restored/.test(document.querySelector('.cbsx-status')?.textContent || ''), null, { timeout: 15000 });
-  check((await page.locator('.cbsx-stars span').count()) === 0 && (await page.locator('.cbsx-corner').count()) === 3, 'auto snapshot restores the pre-speculation state');
+  check((await page.locator('.cbsx-stars span').count()) === 1 && (await page.locator('.cbsx-corner').count()) === 3, 'auto snapshot includes the ★ it was taken for');
+  check((await page.locator('.cbsx-item').nth(1).locator('.cbsx-mstars b').count()) === 1, 'the auto snapshot thumbnail shows the ★');
   await page.screenshot({ path: path.join(OUT, '4-after-restore.png') });
 
   // --- persistence after reload

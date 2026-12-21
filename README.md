@@ -7,7 +7,7 @@ A userscript for [cluesbysam.com](https://cluesbysam.com). It runs in Tampermonk
 - **Board snapshots.** One click saves the whole board: who is innocent or criminal, the game's own top and bottom corner tags, and this script's marks. Snapshots are kept per puzzle, so they survive a reload.
 - **Restore.** Puts the snapshot's marks back, including the game's own corner tags. It replays the press-and-hold gesture, so you can watch the tags change (about 0.4 s each). **↶ Undo** goes back to how the board was before you restored.
 - **A third corner, bottom-left, with 16 colours.** Use it for pairs and connections, so they no longer clutter the top-right corner. In the game's left-handed mode this corner moves to bottom-right.
-- **★ Speculation start.** Marks the card a speculation started from, in the same colour as your top-right tags. The card gets a dashed ring and a star. By default a snapshot is taken automatically just before the star is placed, named for example “Before ★ orange · Evie”. If the speculation fails, restore that snapshot.
+- **★ Speculation start.** Marks the card a speculation started from, in the same colour as your top-right tags. The card gets a dashed ring and a star. By default a snapshot is taken automatically as the star is placed, star included, named for example “★ orange starts · Evie”. If the speculation fails, restore that snapshot to get back to where it started.
 
 ## Install
 
@@ -32,7 +32,7 @@ To update later, paste the new version over the old one in the same script. Your
 | Clear ↙ / Clear ★ | Removes every extra-corner mark or every star (asks for a second click) |
 | Move / collapse the panel | Drag its title bar / the **–** button |
 
-Right-click keeps working the way the game uses it: it sets a card's top-right tag. In ⚙ settings you can make right-click open this menu instead (Shift+right-click then gives the browser menu). The other settings turn off the automatic snapshot before a ★, and choose whether Restore also sets the game's own tags.
+Right-click keeps working the way the game uses it: it sets a card's top-right tag. In ⚙ settings you can make right-click open this menu instead (Shift+right-click then gives the browser menu). The other settings turn off the automatic snapshot when a ★ is placed, and choose whether Restore also sets the game's own tags.
 
 ## Notes
 

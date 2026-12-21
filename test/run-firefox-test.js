@@ -95,7 +95,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     await menuPick('A1', 'origin', 't4');
     check((await count('.cbsx-stars span')) === 1, 'speculation star drawn');
     const first = await driver.findElement(By.css('.cbsx-item .cbsx-name-in')).getAttribute('value');
-    check(first === 'Before ★ orange · Amy', `auto snapshot named “${first}”`);
+    check(first === '★ orange starts · Amy', `auto snapshot named “${first}”`);
 
     await driver.findElement(By.css('.cbsx-title')).click();
     await driver.actions().keyDown(Key.ALT).sendKeys('s').keyUp(Key.ALT).perform();

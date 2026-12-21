@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Clues by Sam – Snapshots & Extra Marks
 // @namespace    cbs-snapshots-userscript
-// @version      1.1.0
+// @version      1.1.1
 // @description  Save snapshots of a Clues by Sam board (who is innocent or criminal, and every corner tag), add a bottom-left corner with 16 colours for pairs, and mark where a speculation started.
 // @match        https://cluesbysam.com/*
 // @match        https://www.cluesbysam.com/*
@@ -833,8 +833,9 @@ body.left-handed .cbsx-large .cbsx-mstars { right: auto; left: 28px; }
         if (list.includes(k)) {
           data.origins[coord] = list.filter((x) => x !== k);
         } else {
-          if (settings.autoSnap) takeSnapshot(`Before ★ ${colorName(k)} · ${card?.name || coord}`, true);
           data.origins[coord] = [...list, k];
+          // Taken after the star is placed, so the snapshot records where the speculation started.
+          if (settings.autoSnap) takeSnapshot(`★ ${colorName(k)} starts · ${card?.name || coord}`, true);
         }
         if (!data.origins[coord].length) delete data.origins[coord];
         break;

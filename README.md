@@ -13,10 +13,14 @@ A userscript for [cluesbysam.com](https://cluesbysam.com). It runs in Tampermonk
 
 1. Install Tampermonkey for your browser (from addons.mozilla.org, the Chrome Web Store or the Edge Add-ons store).
 2. **Chrome, Edge, Brave, Opera only:** these browsers make you allow userscripts once. Open the extensions page (`chrome://extensions`, `edge://extensions`, …), click **Details** on Tampermonkey and turn on **Allow User Scripts**. On browsers older than Chrome 138, turn on **Developer mode** (top right of the extensions page) instead. Firefox needs neither.
-3. Open the Tampermonkey dashboard, click the **+** tab (new script), replace everything in the editor with the contents of `cluesbysam-snapshots.user.js`, and save with **Ctrl+S** (or **File → Save**).
+3. Open this link: <https://raw.githubusercontent.com/CloudFort-xyz/cluesbysam-game-browser-extension/main/cluesbysam-snapshots.user.js>. Tampermonkey shows its install page; click **Install** (or **Update**, if you already have an older copy of the script).
 4. Reload cluesbysam.com. The **📸 Board snapshots** panel appears at the bottom right.
 
-To update later, paste the new version over the old one in the same script. Your snapshots stay, because they are stored with the script. If you delete the script, they are deleted too.
+### Updates
+
+Installed from that link, the script updates itself: Tampermonkey checks the link once a day and installs a newer version when the version number in the script has gone up. To check right away, open the Tampermonkey menu and click **Check for userscript updates**. To check more often, open the dashboard, go to **Settings**, set **Config mode** to *Advanced*, and under **Script Update** change **Check Interval** (for example to *Every 6 hours*).
+
+Your snapshots stay through updates, because they are stored with the script. If you delete the script, they are deleted too.
 
 ## Use
 

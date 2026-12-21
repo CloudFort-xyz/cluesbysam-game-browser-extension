@@ -1,8 +1,11 @@
 // ==UserScript==
 // @name         Clues by Sam – Snapshots & Extra Marks
 // @namespace    cbs-snapshots-userscript
-// @version      1.2.0
+// @version      1.2.1
 // @description  Save snapshots of a Clues by Sam board (who is innocent or criminal, and every corner tag), add a bottom-left corner with 16 colours for pairs, and mark where a speculation started.
+// @homepageURL  https://github.com/CloudFort-xyz/cluesbysam-game-browser-extension
+// @updateURL    https://raw.githubusercontent.com/CloudFort-xyz/cluesbysam-game-browser-extension/main/cluesbysam-snapshots.user.js
+// @downloadURL  https://raw.githubusercontent.com/CloudFort-xyz/cluesbysam-game-browser-extension/main/cluesbysam-snapshots.user.js
 // @match        https://cluesbysam.com/*
 // @match        https://www.cluesbysam.com/*
 // @grant        GM.getValue
@@ -108,7 +111,7 @@ body.left-handed .cbsx-stars { right: auto; left: 26px; }
 .cbsx-mh { display: flex; align-items: baseline; gap: 8px; margin-bottom: 6px; }
 .cbsx-mh b { font-size: 15px; }
 .cbsx-mh span { color: #a9a9b8; font-size: 12px; }
-.cbsx-mgrid { display: grid; grid-template-columns: auto auto; column-gap: 14px; row-gap: 14px; align-items: start; }
+.cbsx-mgrid { display: grid; grid-template-columns: auto auto; column-gap: 32px; row-gap: 14px; align-items: start; }
 .cbsx-ml { margin: 0 0 6px; font-weight: 600; white-space: nowrap; }
 .cbsx-mhint { margin: -5px 0 6px; font-size: 11px; color: #9a9aaa; }
 .cbsx-sw { display: grid; grid-template-columns: repeat(5, 24px); gap: 8px; }

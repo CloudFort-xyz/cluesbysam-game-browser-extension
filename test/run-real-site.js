@@ -9,6 +9,9 @@ const OUT = process.argv[2] || path.join(__dirname, 'out-real');
 fs.mkdirSync(OUT, { recursive: true });
 const EXT = buildHarness(fs.mkdtempSync(path.join(OUT, 'harness-')));
 
+const swatchSel = (act, k) =>
+  (act === 'mark' ? '[data-act="corner"][data-w="free"]' : act.startsWith('corner:') ? `[data-act="corner"][data-w="${act.slice(7)}"]` : `[data-act="${act}"]`) + `[data-k="${k}"]`;
+
 let failures = 0;
 const check = (ok, msg) => {
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${msg}`);
@@ -70,7 +73,7 @@ const check = (ok, msg) => {
   const menuPick = async (coord, act, k) => {
     await card(coord).click({ modifiers: ['Alt'], position: { x: 40, y: 60 } });
     await page.waitForSelector('.cbsx-menu', { timeout: 3000 });
-    await page.click(`.cbsx-menu [data-act="${act}"][data-k="${k}"]`);
+    await page.click(`.cbsx-menu ${swatchSel(act, k)}`);
     await page.waitForTimeout(150);
   };
 
@@ -88,7 +91,7 @@ const check = (ok, msg) => {
   await menuPick('A2', 'mark', 'x6');
   await menuPick('B3', 'mark', 'x6');
   await menuPick('A2', 'origin', 't4');
-  check((await page.locator('.cbsx-corner').count()) === 2 && (await page.locator('.cbsx-stars span').count()) === 1, 'Alt+click menu adds ↙ marks and a ★');
+  check((await page.locator('.cbsx-corner').count()) === 2 && (await page.locator('.cbsx-stars span').count()) === 1, 'Alt+click menu adds bottom-left colours and a ★');
   check((await page.locator('.cbsx-item').count()) === 1, 'starting a ★ took an automatic snapshot');
 
   await page.click('.cbsx-panel [data-act="snap"]');
@@ -117,6 +120,32 @@ const check = (ok, msg) => {
   await page.locator('.cbsx-item [data-act="view"]').first().click();
   await page.waitForSelector('.cbsx-modal');
   await page.screenshot({ path: path.join(OUT, 'real-2-viewer.png') });
+  await page.keyboard.press('Escape');
+
+  // the menu's game corners: extra colours are drawn by the script, the game's colours go into its own tags
+  const ov = async (coord) => (await page.waitForTimeout(300), page.evaluate((c) => {
+    const el = [...document.querySelectorAll('#grid .card')].find((x) => x.querySelector('.coord').textContent === c);
+    return [...el.parentElement.querySelectorAll('.cbsx-corner')].map((d) => d.className.replace('cbsx-corner cbsx-c-', '')).sort().join(',');
+  }, coord));
+  await menuPick('C2', 'corner:top', 'x16');
+  await page.waitForTimeout(700);
+  check((await tagsOf('C2')) === '[0,0]' && (await ov('C2')) === 'top', `dark blue top-right on C2 is drawn by the script: ${await tagsOf('C2')} ${await ov('C2')}`);
+  await menuPick('C2', 'corner:top', 't3');
+  await page.waitForTimeout(900);
+  check((await tagsOf('C2')) === '[3,0]' && (await ov('C2')) === '', `green top-right on C2 goes into the game's own tag: ${await tagsOf('C2')}`);
+  await menuPick('D2', 'corner:bottom', 'x5');
+  check((await ov('D2')) === 'bottom', 'purple bottom-right drawn on D2');
+  await page.screenshot({ path: path.join(OUT, 'real-3-corners.png') });
+  const clearBottom = page.locator('.clear-buttons button').nth(1);
+  if (await clearBottom.count()) {
+    await clearBottom.click();
+    check((await ov('D2')) === '' && (await tagsOf('B1')) === '[0,0]', "the game's bottom Clear button clears its bottom tags and the script's bottom colours");
+  } else {
+    console.log('      (no separate bottom Clear button on the page; skipped)');
+  }
+  await card('A3').click({ modifiers: ['Alt'], position: { x: 40, y: 60 } });
+  await page.waitForSelector('.cbsx-menu');
+  await page.screenshot({ path: path.join(OUT, 'real-4-menu.png') });
   await page.keyboard.press('Escape');
 
   // the game's state survives a reload, and so do our snapshots

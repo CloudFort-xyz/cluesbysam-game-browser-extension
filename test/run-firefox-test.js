@@ -14,6 +14,9 @@ const { buildHarness } = require('./harness');
 
 const mock = fs.readFileSync(path.join(__dirname, 'mock-game.html'));
 
+const swatchSel = (act, k) =>
+  (act === 'mark' ? '[data-act="corner"][data-w="free"]' : act.startsWith('corner:') ? `[data-act="corner"][data-w="${act.slice(7)}"]` : `[data-act="${act}"]`) + `[data-k="${k}"]`;
+
 let failures = 0;
 const check = (ok, msg) => {
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${msg}`);
@@ -65,7 +68,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const menuPick = async (coord, act, k) => {
       await altClick(await card(coord));
       await driver.wait(until.elementLocated(By.css('.cbsx-menu')), 3000);
-      await driver.findElement(By.css(`.cbsx-menu [data-act="${act}"][data-k="${k}"]`)).click();
+      await driver.findElement(By.css(`.cbsx-menu ${swatchSel(act, k)}`)).click();
       await sleep(150);
     };
     const tagsOf = (coord) =>
@@ -89,8 +92,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
     await menuPick('A1', 'mark', 'x6');
     await menuPick('B2', 'mark', 'x6');
-    await menuPick('C2', 'mark', 'x11');
-    check((await count('.card-container .cbsx-corner')) === 3, 'three bottom-left marks drawn');
+    await menuPick('C2', 'mark', 'x9');
+    check((await count('.card-container .cbsx-corner')) === 3, 'three bottom-left corner colours drawn');
 
     await menuPick('A1', 'origin', 't4');
     check((await count('.cbsx-stars span')) === 1, 'speculation star drawn');

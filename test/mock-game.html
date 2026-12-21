@@ -16,10 +16,11 @@
   .tag.t0 { top:0; clip-path:polygon(0 0,100% 0,100% 100%); } .tag.t1 { bottom:0; clip-path:polygon(100% 0,100% 100%,0 100%); }
   body.left-handed .tag { right:auto; left:0; }
   body.left-handed .tag.t0 { clip-path:polygon(0 0,100% 0,0 100%); } body.left-handed .tag.t1 { clip-path:polygon(0 0,0 100%,100% 100%); }
+  .bottom .tag { display:none; } .bottom { text-align:center; }
   .color-picker { position:absolute; right:-24px; top:0; background:#222; border:1px solid #888; padding:4px; z-index:30; }
 </style></head>
 <body>
-<div id="root"><div id="grid" class="card-grid"></div></div>
+<div id="root"><div id="grid" class="card-grid"></div><div class="bottom"><div class="clear-buttons"><button id="clear-top">Clear<div class="tag"></div></button><button id="clear-bottom">Clear<div class="tag"></div></button></div></div></div>
 <script>
 const P = [
  ['A1','Amy','doctor','👩‍⚕️',null,'',[4,0]], ['B1','Betty','doctor','👩‍⚕️','innocent','Both criminal pilots are connected',[0,0]],
@@ -43,6 +44,9 @@ for (const [coord,name,prof,face,status,hint,tags] of P) {
     <div><div class="tag t0" style="${tagStyle(tags[0])}"></div><div class="tag t1" style="${tagStyle(tags[1])}"></div></div></div>`;
   grid.appendChild(cc);
 }
+// Clear buttons: the first clears every top tag, the second every bottom tag.
+document.getElementById('clear-top').onclick = () => document.querySelectorAll('.tag.t0').forEach(t => t.setAttribute('style', tagStyle(0)));
+document.getElementById('clear-bottom').onclick = () => document.querySelectorAll('.tag.t1').forEach(t => t.setAttribute('style', tagStyle(0)));
 // Press-and-hold tag gesture, like the game: hold ~285 ms, drag 35 px per colour, release.
 window.gameLog = [];
 for (const card of document.querySelectorAll('.card')) {

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Clues by Sam – Snapshots & Extra Marks
 // @namespace    cbs-snapshots-userscript
-// @version      1.3.2
+// @version      1.3.3
 // @description  Press and hold a corner of a card to colour it with the script's own markers, hold the top-left corner to ★ the card a speculation started from, and save and restore snapshots of the whole board.
 // @homepageURL  https://github.com/CloudFort-xyz/cluesbysam-game-browser-extension
 // @updateURL    https://raw.githubusercontent.com/CloudFort-xyz/cluesbysam-game-browser-extension/main/cluesbysam-snapshots.user.js
@@ -99,6 +99,46 @@
 .cbsx-pick.cbsx-right i.cbsx-on::before { left: auto; right: -13px; transform: scaleX(-1); }
 body.cbsx-holding, body.cbsx-holding * { user-select: none !important; -webkit-user-select: none !important; }
 
+/* ---------- Clear buttons under the board, in the place of the game's own ---------- */
+[data-cbsxhide] { display: none !important; }
+.cbsx-clear {
+  flex: none;
+  width: 110px;
+  height: 43px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 3px 4px;
+}
+.cbsx-clear.cbsx-clear button {
+  position: relative;
+  overflow: hidden;
+  width: auto;
+  min-width: 0;
+  height: 20px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border-width: 1px;
+  font-size: 11px;
+  line-height: 1;
+}
+.cbsx-clear button::before {
+  content: "";
+  position: absolute;
+  width: 11px;
+  height: 11px;
+  background: currentColor;
+  opacity: .75;
+}
+.cbsx-clear [data-w="star"]::before { content: "★"; top: 0; left: 2px; background: none; font-size: 11px; }
+.cbsx-clear [data-w="top"]::before { top: 0; right: 0; clip-path: polygon(0 0, 100% 0, 100% 100%); }
+.cbsx-clear [data-w="bottom"]::before { bottom: 0; right: 0; clip-path: polygon(100% 0, 100% 100%, 0 100%); }
+.cbsx-clear [data-w="free"]::before { bottom: 0; left: 0; clip-path: polygon(0 0, 0 100%, 100% 100%); }
+:root.left-handed .cbsx-clear [data-w="star"]::before { left: auto; right: 2px; }
+:root.left-handed .cbsx-clear [data-w="top"]::before { right: auto; left: 0; clip-path: polygon(0 0, 100% 0, 0 100%); }
+:root.left-handed .cbsx-clear [data-w="bottom"]::before { right: auto; left: 0; clip-path: polygon(0 0, 0 100%, 100% 100%); }
+:root.left-handed .cbsx-clear [data-w="free"]::before { left: auto; right: 0; clip-path: polygon(100% 0, 100% 100%, 0 100%); }
+
 /* ---------- shared UI ---------- */
 .cbsx-ui {
   font: 13px/1.35 system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -191,6 +231,7 @@ body.cbsx-holding, body.cbsx-holding * { user-select: none !important; -webkit-u
 .cbsx-collapsed .cbsx-pb { display: none; }
 .cbsx-row { display: flex; gap: 6px; align-items: center; }
 .cbsx-row + .cbsx-row { margin-top: 6px; }
+.cbsx-row[hidden] { display: none; }
 .cbsx-row > span { color: #a9a9b8; font-size: 12px; }
 .cbsx-row .cbsx-primary { flex: 1; }
 .cbsx-status {
@@ -657,6 +698,7 @@ body.cbsx-holding, body.cbsx-holding * { user-select: none !important; -webkit-u
   // ------------------------------------------------------------------ overlays on the live board
   function renderOverlays() {
     if (!board || !data) return;
+    renderClearButtons();
     const lh = leftHanded();
     for (const c of board.cards) {
       const host = c.container;
@@ -1056,24 +1098,75 @@ body.cbsx-holding, body.cbsx-holding * { user-select: none !important; -webkit-u
     closeMenu();
   }
 
-  // The game's Clear buttons also clear the script's colours on the same corners.
-  window.addEventListener(
-    'click',
-    (e) => {
-      const b = e.target instanceof Element ? e.target.closest('button') : null;
-      if (!b || b.disabled || isOurs(b) || !data) return;
-      const wrap = b.closest('.clear-buttons');
-      let which = null;
-      if (wrap) which = [...wrap.querySelectorAll('button')].indexOf(b) === 0 ? ['top'] : ['bottom'];
-      else if (/^clear tags$/i.test(b.textContent.trim())) which = ['top', 'bottom'];
-      if (!which) return;
-      for (const v of Object.values(data.corners)) for (const w of which) delete v[w];
+  // ------------------------------------------------------------------ clearing a corner on every card
+  // The game shows one "Clear tags" button, or two in .clear-buttons once a bottom tag is set.
+  const gameClear = () =>
+    document.querySelector('.clear-buttons') ||
+    [...document.querySelectorAll('.bottom button, .row button')].find((b) => !isOurs(b) && /^clear tags$/i.test(b.textContent.trim())) ||
+    null;
+  // Order on screen, like the corners of a card.
+  const cornerOrder = () => (leftHanded() ? ['top', 'star', 'bottom', 'free'] : ['star', 'top', 'free', 'bottom']);
+  const placeName = (w) => (w === 'star' ? '★' : `${cornerName(w)} corner`);
+
+  let clearEl = null;
+  function renderClearButtons() {
+    const game = gameClear();
+    if (!game) {
+      clearEl?.remove();
+      clearEl = null;
+    } else {
+      game.dataset.cbsxhide = '';
+      if (!clearEl) {
+        clearEl = document.createElement('div');
+        clearEl.className = 'cbsx-clear';
+        clearEl.dataset.cbsx = '';
+        clearEl.addEventListener('click', (e) => {
+          const b = e.target.closest('button');
+          if (b && !b.disabled) clearEverywhere(b.dataset.w);
+        });
+      }
+      if (clearEl.nextSibling !== game) game.before(clearEl);
+      const used = (w) => (w === 'star' ? Object.keys(data.origins).length > 0 : board.cards.some((c) => effective(c, data.corners[c.coord], w)));
+      const html = cornerOrder()
+        .map((w) => `<button type="button" data-w="${w}" title="Clear the ${placeName(w)} of every card"${used(w) ? '' : ' disabled'}>Clear</button>`)
+        .join('');
+      if (clearEl.dataset.html !== html) {
+        clearEl.dataset.html = html;
+        clearEl.innerHTML = html;
+      }
+    }
+    // The panel has the same buttons only when there is no place for them under the board.
+    const row = panelEl?.querySelector('.cbsx-clears');
+    if (row) row.hidden = !!clearEl;
+  }
+
+  // Clears a corner (or the ★) of every card: the script's markers and the game's tags.
+  function clearEverywhere(w) {
+    if (!data) return;
+    if (restoring) {
+      flash('Wait until the restore has finished');
+      return;
+    }
+    board = readBoard() || board;
+    undoSnap = makeSnapshot('Before clearing', true);
+    if (w === 'star') data.origins = {};
+    else {
+      for (const v of Object.values(data.corners)) delete v[w];
       tidyCorners();
-      save();
-      renderOverlays();
-    },
-    true,
-  );
+      const tagged = w === 'free' ? [] : board.cards.filter((c) => c.tags[tagIdx[w]]);
+      if (tagged.length) {
+        // The single button clears both corners, but is only there when no bottom tag is set.
+        const game = gameClear();
+        const btn = game?.matches('button') ? game : game?.querySelectorAll('button')[tagIdx[w]];
+        if (btn && !btn.disabled) btn.click();
+        else for (const c of tagged) queueGameTag(c.coord, w, 0);
+      }
+    }
+    save();
+    renderOverlays();
+    renderPanel();
+    setStatus(`Cleared the ${placeName(w)} of every card.`, true, undoAction(false));
+  }
 
   // ------------------------------------------------------------------ floating panel
   function ensurePanel() {
@@ -1111,17 +1204,16 @@ body.cbsx-holding, body.cbsx-holding * { user-select: none !important; -webkit-u
     if (!panelEl) return;
     panelEl.classList.toggle('cbsx-collapsed', !!settings.collapsed);
     panelEl.querySelector('.cbsx-collapse').textContent = settings.collapsed ? '+' : '–';
-    // Same order as on a card: ★ and top on the first side, then the bottom corners.
-    const clears = leftHanded() ? ['top', 'star', 'bottom', 'free'] : ['star', 'top', 'free', 'bottom'];
     panelEl.querySelector('.cbsx-clears').innerHTML =
       '<span>Clear all</span>' +
-      clears
+      cornerOrder()
         .map((w) =>
           w === 'star'
-            ? '<button data-act="clear-origins" title="Remove the ★ from every card">★</button>'
+            ? '<button data-act="clear-marks" data-w="star" title="Remove the ★ from every card">★</button>'
             : `<button data-act="clear-marks" data-w="${w}" title="Clear the ${cornerName(w)} corner of every card">${cornerArrow(w)}</button>`,
         )
         .join('');
+    panelEl.querySelector('.cbsx-clears').hidden = !!clearEl;
     panelEl.querySelector('.cbsx-settings').hidden = !showSettings;
     for (const box of panelEl.querySelectorAll('[data-set]')) box.checked = !!settings[box.dataset.set];
     for (const b of panelEl.querySelectorAll('.cbsx-row button')) b.disabled = !data || !!restoring;
@@ -1199,26 +1291,8 @@ body.cbsx-holding, body.cbsx-holding * { user-select: none !important; -webkit-u
       case 'snap':
         takeSnapshot();
         break;
-      case 'clear-marks': {
-        if (!data || !confirmClick(btn, 'Sure?')) return;
-        const w = btn.dataset.w;
-        board = readBoard() || board;
-        for (const v of Object.values(data.corners)) delete v[w];
-        tidyCorners();
-        if (w !== 'free') for (const c of board.cards) if (c.tags[tagIdx[w]]) queueGameTag(c.coord, w, 0);
-        save();
-        renderOverlays();
-        flash(`Cleared every ${cornerName(w)} corner`);
-        renderPanel();
-        break;
-      }
-      case 'clear-origins':
-        if (!data || !confirmClick(btn, 'Sure?')) return;
-        data.origins = {};
-        save();
-        renderOverlays();
-        flash('Cleared every ★');
-        renderPanel();
+      case 'clear-marks':
+        clearEverywhere(btn.dataset.w);
         break;
       case 'restore':
         if (snap) restoreSnapshot(snap);

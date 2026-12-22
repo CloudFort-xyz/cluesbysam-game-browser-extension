@@ -119,9 +119,23 @@ const check = (ok, msg) => {
   await page.waitForTimeout(300);
 
   // --- clear and restore
-  for (const w of ['top', 'free', 'bottom']) for (let i = 0; i < 2; i++) await page.click(`.cbsx-panel [data-act="clear-marks"][data-w="${w}"]`);
-  for (let i = 0; i < 2; i++) await page.click('.cbsx-panel [data-act="clear-origins"]');
-  check((await page.locator('.cbsx-ov').count()) === 0, 'the panel clears each corner and the ★');
+  await page.locator('.cbsx-clear').scrollIntoViewIfNeeded();
+  const cb = await page.locator('.cbsx-clear').boundingBox();
+  await page.screenshot({ path: path.join(OUT, 'real-3-clear.png'), clip: { x: cb.x - 15, y: cb.y - 15, width: 390, height: 120 } });
+  check((await page.locator('.bottom button:visible', { hasText: /^Clear tags$/ }).count()) === 0 && (await page.locator('.cbsx-clear button:visible').count()) === 4, "four Clear buttons in place of the game's one");
+  // game tags on both corners, so the game shows its two-button form
+  await card('C5').click({ button: 'right' });
+  await page.locator('.cbsx-pick').waitFor({ state: 'detached' });
+  for (const w of ['bottom', 'free', 'star']) {
+    await page.click(`.cbsx-clear [data-w="${w}"]`);
+    await page.waitForTimeout(150);
+  }
+  await is('C2', 'top:t4', 'clearing the other corners leaves the top-right markers');
+  check((await tagsOf('C5')) === '[1,0]', "and the game's top-right tag");
+  await page.click('.cbsx-clear [data-w="top"]');
+  await page.waitForTimeout(300);
+  check((await tagsOf('C5')) === '[0,0]', "clearing top-right takes the game's tag too");
+  check((await page.locator('.cbsx-ov').count()) === 0, 'together they clear every corner and the ★');
   await page.locator('.cbsx-item [data-act="restore"]').first().click();
   await page.waitForFunction(() => /Restored|except/.test(document.querySelector('.cbsx-status')?.textContent || ''), null, { timeout: 30000 });
   console.log('      status:', await page.locator('.cbsx-status').textContent());

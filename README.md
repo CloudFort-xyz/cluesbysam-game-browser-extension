@@ -37,7 +37,7 @@ Your snapshots stay through updates, because they are stored with the script. If
 | Look at a snapshot | Click its thumbnail or **View**. Hover a cell for the details, including the clue. |
 | Rename | Click the snapshot's name and type |
 | Restore / Delete | Buttons on each snapshot. Delete asks for a second click. |
-| Clear the whole board | **Clear all**: ★, ↗, ↙ or ↘ in the panel clears that corner on every card (asks for a second click) |
+| Clear one corner on every card | The four small **Clear** buttons under the board, laid out like the corners of a card: ★, top-right, bottom-left, bottom-right. They replace the game's **Clear tags** button and clear the script's markers and the game's tags. **↶ Undo** appears in the panel. |
 | Move / collapse the panel | Drag its title bar / the **–** button |
 
 A short click still opens the card, as always.
@@ -49,7 +49,6 @@ A short click still opens the card, as always.
 - The ★ is white while its card has no marker. It then takes the colour of the first marker you put there, and follows it if you change that marker's colour.
 - The game's own tags can still be set with the game's right-click, or a short click right on the top-right corner. Marking that corner with the script takes the game's tag off; tagging it in the game replaces the script's marker. Snapshots include the game's tags, and Restore puts them back by replaying the game's gesture (about 0.4 s each; you can turn this off in ⚙ settings).
 - Revealing a card clears its two tag-side markers, as the game does with its own tags. If you turned that off in the game's settings, the script keeps them too. The third corner and the ★ stay.
-- The game's **Clear tags** button only works when there are game tags on the board; use **Clear all** in the panel for the script's markers.
 - Snapshots record only what is revealed. They never read a hidden answer.
 - If your desktop uses Alt+drag to move windows (some Linux setups), Alt+click may be taken by the window manager. Holding corners works regardless.
 - If the game changes how its corner picker works, Restore lists the tags it could not set so you can set them by hand. Everything else keeps working.

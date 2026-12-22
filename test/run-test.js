@@ -180,20 +180,28 @@ const check = (ok, msg) => {
   await page.keyboard.press('Alt+KeyS');
   await page.waitForTimeout(150);
   check((await items()) === 2, 'Alt+S adds a second snapshot');
-  const clear = async (sel) => {
-    await page.click(`.cbsx-panel ${sel}`);
-    await page.click(`.cbsx-panel ${sel}`);
+  const clear = async (w) => {
+    await page.click(`.cbsx-clear [data-w="${w}"]`);
     await page.waitForTimeout(150);
   };
-  await clear('[data-act="clear-marks"][data-w="top"]');
+  const at = await page.evaluate(() => {
+    const game = document.querySelector('.clear-buttons');
+    const bs = [...document.querySelectorAll('.cbsx-clear button')].map((b) => [b.dataset.w, b.getBoundingClientRect(), b.disabled]);
+    return { gameHidden: !game.offsetParent, order: bs.map((b) => b[0]).join(' '), grid: bs[0][1].x < bs[1][1].x && bs[2][1].y > bs[0][1].y && bs[2][1].x === bs[0][1].x, off: bs.filter((b) => b[2]).length };
+  });
+  check(at.gameHidden && at.order === 'star top free bottom' && at.grid && !at.off, "a Clear button per corner takes the place of the game's, laid out like a card");
+  await clear('top');
   await is('B4', 'free:#ff8fc7 ★t5', 'Clear ↗ clears only that corner; the ★ keeps its colour');
   check(await waitTags('C4', '[0,5]'), "and takes the game's own tags off that corner too");
-  await page.waitForTimeout(600);
-  await clear('[data-act="clear-marks"][data-w="free"]');
-  await clear('[data-act="clear-origins"]');
+  await clear('free');
+  await clear('star');
+  await clear('bottom');
+  check((await page.locator('.cbsx-clear button:disabled').count()) === 4, 'buttons are off when there is nothing left to clear');
+  await page.click('.cbsx-status [data-act="undo"]');
+  await restored('Undone');
+  check(JSON.stringify(await tagsOf('C4')) === '[0,5]', 'clearing can be undone');
   check((await page.locator('.cbsx-ov').count()) === 0, 'Clear ↙ and Clear ★ remove the rest');
   check(await waitTags('A1', '[0,0]'), 'every top game tag is gone');
-  await page.waitForTimeout(4000);
 
   await page.locator('.cbsx-item [data-act="view"]').first().click();
   await page.waitForSelector('.cbsx-modal');
@@ -240,7 +248,7 @@ const check = (ok, msg) => {
   await menuPick('B4', 'origin', 'star');
   await is('B4', 'bottom:t2 free:#ff8fc7 top:t5 ★t5', 'the menu places a ★ in the first marker\'s colour');
 
-  // --- revealing a card, and the game's own Clear button
+  // --- revealing a card, as the game does
   await page.evaluate(() => {
     const el = [...document.querySelectorAll('.card')].find((x) => x.querySelector('.coord').textContent === 'B4');
     el.classList.replace('unflipped', 'flipped');
@@ -249,9 +257,6 @@ const check = (ok, msg) => {
   });
   await page.waitForTimeout(250);
   await is('B4', 'free:#ff8fc7 ★t5', 'revealing a card clears its right-hand corners, as the game does; ★ keeps its colour');
-  await page.click('#clear-top');
-  await page.waitForTimeout(200);
-  await is('A2', 'free:#9c6bff ★t1', "the game's top Clear button clears the script's top colours too");
 
   // --- left-handed: everything mirrors (the game puts the class on <html>)
   await page.evaluate(() => document.documentElement.classList.add('left-handed'));

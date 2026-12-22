@@ -14,9 +14,6 @@ const { buildHarness } = require('./harness');
 
 const mock = fs.readFileSync(path.join(__dirname, 'mock-game.html'));
 
-const swatchSel = (act, k) =>
-  (act === 'mark' ? '[data-act="corner"][data-w="free"]' : act.startsWith('corner:') ? `[data-act="corner"][data-w="${act.slice(7)}"]` : `[data-act="${act}"]`) + `[data-k="${k}"]`;
-
 let failures = 0;
 const check = (ok, msg) => {
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${msg}`);
@@ -65,12 +62,32 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const q = (css) => driver.findElements(By.css(css));
     const count = async (css) => (await q(css)).length;
     const altClick = async (el) => driver.actions().keyDown(Key.ALT).click(el).keyUp(Key.ALT).perform();
-    const menuPick = async (coord, act, k) => {
-      await altClick(await card(coord));
-      await driver.wait(until.elementLocated(By.css('.cbsx-menu')), 3000);
-      await driver.findElement(By.css(`.cbsx-menu ${swatchSel(act, k)}`)).click();
-      await sleep(150);
+    // Press and hold a quarter of a card; k: colour to drag to, undefined = just let go.
+    const hold = async (coord, w, k, left = false) => {
+      const el = await card(coord);
+      const r = await el.getRect();
+      const right = (w === 'top' || w === 'bottom') !== left;
+      const x = Math.round(r.width * (right ? 0.3 : -0.3));
+      const y = Math.round(r.height * (w === 'top' || w === 'star' ? -0.3 : 0.3));
+      await driver.actions().move({ origin: el, x, y }).press().perform();
+      await sleep(350);
+      if (k !== undefined) await driver.actions().move({ origin: await driver.findElement(By.css(`.cbsx-pick [data-k="${k}"]`)) }).perform();
+      await driver.actions().release().perform();
+      await sleep(200);
     };
+    const drawn = (coord) =>
+      driver.executeScript(
+        `const el=[...document.querySelectorAll('.card')].find(x=>x.querySelector('.coord').textContent===arguments[0]).parentElement;
+         const key=e=>/--c:\\s*(var\\(--tag-color-\\d|#\\w+)/.exec(e.getAttribute('style'))[1].replace('var(--tag-color-','t');
+         return [...[...el.querySelectorAll('.cbsx-corner')].map(d=>d.className.replace('cbsx-corner cbsx-c-','')+':'+key(d)).sort(),
+                 ...[...el.querySelectorAll('.cbsx-star')].map(d=>'★'+key(d))].join(' ');`,
+        coord,
+      );
+    const is = async (coord, want, msg) => {
+      const got = await drawn(coord);
+      check(got === want, `${msg} [${coord}: ${got || 'nothing'}]`);
+    };
+    const log = () => driver.executeScript("return window.gameLog.join('|')");
     const tagsOf = (coord) =>
       driver.executeScript(
         `const el=[...document.querySelectorAll('.card')].find(x=>x.querySelector('.coord').textContent===arguments[0]);
@@ -80,64 +97,59 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const statusText = () => driver.executeScript("return document.querySelector('.cbsx-status')?.textContent || ''");
     const waitStatus = (re) => driver.wait(async () => re.test(await statusText()), 20000);
 
-    // right-click stays with the game; Alt+click opens our menu and the game never sees it
-    await driver.actions().contextClick(await card('D3')).perform();
+    await hold('A2', 'top');
+    await hold('A2', 'bottom', 't2');
+    await hold('A2', 'free', 'x5');
+    await is('A2', 'bottom:t2 free:#9c6bff top:t1', 'holding three corners puts the script\'s markers there');
+    check((await tagsOf('A2')) === '[0,0]' && !/picker|tap/.test(await log()), "the game's tags stay empty, its picker never opens, no card is opened");
+    await (await card('A2')).click();
+    check(/tap A2/.test(await log()), 'a short click still opens the card in the game');
+    await driver.wait(until.elementLocated(By.css('.cbsx-panel')), 1000);
+
+    await hold('A2', 'star');
+    await is('A2', 'bottom:t2 free:#9c6bff top:t1 ★t1', "★ takes the first marker's colour");
+    check((await count('.cbsx-item')) === 0, 'placing the ★ takes no snapshot');
+    await hold('A2', 'star');
+    const first = await driver.findElement(By.css('.cbsx-item .cbsx-name-in')).getAttribute('value');
+    check(first === '★ yellow starts · Evie', `holding it again takes one: “${first}”`);
+
+    await hold('D1', 'top', 't3');
+    await sleep(1200);
+    check((await tagsOf('D1')) === '[0,0]' && (await drawn('D1')) === 'top:t3', "the script's green replaces the game's red tag");
+    await driver.actions().contextClick(await card('A4')).perform();
     await sleep(200);
-    check((await count('.cbsx-menu')) === 0 && (await tagsOf('D3')) === '[0,0]', "right-click reaches the game's own handler");
+    check((await tagsOf('A4')) === '[1,0]', "right-click reaches the game's own handler");
+
     await altClick(await card('A1'));
     await driver.wait(until.elementLocated(By.css('.cbsx-menu')), 3000);
-    check((await driver.executeScript("return window.gameLog.filter(l=>/^(pointerdown|tap)/.test(l)).length")) === 0, 'Alt+click is not passed to the game');
     await driver.actions().sendKeys(Key.ESCAPE).perform();
-    check((await count('.cbsx-menu')) === 0, 'Escape closes the menu');
+    check((await count('.cbsx-menu')) === 0, 'Alt+click opens the menu, Escape closes it');
 
-    await menuPick('A1', 'mark', 'x6');
-    await menuPick('B2', 'mark', 'x6');
-    await menuPick('C2', 'mark', 'x9');
-    check((await count('.card-container .cbsx-corner')) === 3, 'three bottom-left corner colours drawn');
-
-    await menuPick('A1', 'origin', 't4');
-    check((await count('.cbsx-stars span')) === 1, 'speculation star drawn');
-    const first = await driver.findElement(By.css('.cbsx-item .cbsx-name-in')).getAttribute('value');
-    check(first === '★ orange starts · Amy', `auto snapshot named “${first}”`);
-
-    await driver.findElement(By.css('.cbsx-title')).click();
     await driver.actions().keyDown(Key.ALT).sendKeys('s').keyUp(Key.ALT).perform();
     await sleep(200);
-    check((await count('.cbsx-item')) === 2, 'Alt+S adds a second snapshot');
-    fs.writeFileSync(path.join(tmp, 'ff-board.png'), await driver.takeScreenshot(), 'base64');
-
-    // real press-and-hold on C1's top half, dragged two colours down
-    const c1 = await card('C1');
-    await driver.actions().move({ origin: c1, x: 0, y: -45 }).press().pause(450).move({ origin: c1, x: 0, y: 25 }).release().perform();
-    check((await tagsOf('C1')) === '[2,4]', `real hold gesture changed C1 tags to ${await tagsOf('C1')}`);
-
-    for (const act of ['clear-marks', 'clear-marks', 'clear-origins', 'clear-origins']) await driver.findElement(By.css(`.cbsx-panel [data-act="${act}"]`)).click();
-    await sleep(150);
-    check((await count('.cbsx-ov')) === 0, 'Clear buttons remove every mark and star');
-
-    await (await q('.cbsx-item [data-act="view"]'))[0].click();
-    await driver.wait(until.elementLocated(By.css('.cbsx-modal')), 3000);
-    await driver.findElement(By.css('.cbsx-modal [data-act="restore"]')).click();
+    check((await count('.cbsx-item')) === 2, 'Alt+S adds a snapshot');
+    await altClick(await card('A2'));
+    await driver.findElement(By.css('.cbsx-menu [data-act="clear-card"]')).click();
+    await driver.actions().contextClick(await card('A4')).perform();
+    await sleep(200);
+    check((await drawn('A2')) === '' && (await tagsOf('A4')) === '[0,0]', 'cleared A2 and the game tag on A4');
+    await (await q('.cbsx-item [data-act="restore"]'))[0].click();
     await waitStatus(/Restored/);
-    check((await tagsOf('C1')) === '[0,4]', `restore put the game's C1 tags back: ${await tagsOf('C1')}`);
-    check((await count('.card-container .cbsx-corner')) === 3 && (await count('.cbsx-stars span')) === 1, 'restore brought back the ↙ marks and the ★');
     console.log('      status:', await statusText());
-
+    await is('A2', 'bottom:t2 free:#9c6bff top:t1 ★t1', 'restore brings back markers and ★');
+    check((await tagsOf('A4')) === '[1,0]', "and the game's own tag");
     await driver.findElement(By.css('.cbsx-status [data-act="undo"]')).click();
     await waitStatus(/Undone/);
-    check((await tagsOf('C1')) === '[2,4]' && (await count('.cbsx-ov')) === 0, 'undo returns to the state before restore');
+    check((await drawn('A2')) === '' && (await tagsOf('A4')) === '[0,0]', 'undo returns to the state before restore');
 
     await driver.navigate().refresh();
     await driver.wait(until.elementLocated(By.css('.cbsx-item')), 8000);
     check((await count('.cbsx-item')) === 2, 'snapshots survive a reload');
 
-    await driver.executeScript("document.body.classList.add('left-handed')");
-    await (await q('.cbsx-item [data-act="restore"]'))[1].click();
-    await waitStatus(/Restored/);
-    const right = await driver.executeScript(
-      "const c=document.querySelector('.cbsx-corner'); return c && c.getBoundingClientRect().right === c.parentElement.getBoundingClientRect().right;",
-    );
-    check(right, 'left-handed mode puts the extra corner bottom-right');
+    await driver.executeScript("document.documentElement.classList.add('left-handed')");
+    await hold('A3', 'top', 't2', true);
+    await hold('A3', 'star', undefined, true);
+    await is('A3', 'top:t2 ★t2', 'left-handed: the tag side and the ★ side swap');
     fs.writeFileSync(path.join(tmp, 'ff-left-handed.png'), await driver.takeScreenshot(), 'base64');
     console.log(`      screenshots in ${tmp}`);
   } finally {

@@ -2,12 +2,14 @@
 
 A userscript for [cluesbysam.com](https://cluesbysam.com). It runs in Tampermonkey (and in Violentmonkey and Greasemonkey) on Firefox, Chrome, Edge, Brave and Opera.
 
-![The script on the real game: the card menu with its four corner sections, a ★ speculation starter on Eric, the script's own corner colours and the snapshot panel](screenshot.png)
+![The script on the real game: orange markers top-right, purple ones bottom-left, a ★ on the card the speculation started from, and the snapshot panel](screenshot.png)
 
-- **Board snapshots.** One click saves the whole board: who is innocent or criminal, every corner colour (the game's own tags and the script's), and the ★ speculation starters. Snapshots are kept per puzzle, so they survive a reload.
-- **Restore.** Puts the snapshot's marks back, including the game's own corner tags. It replays the press-and-hold gesture, so you can watch the tags change (about 0.4 s each). **↶ Undo** goes back to how the board was before you restored.
-- **All three corners from one menu, with 13 colours.** Top-right and bottom-right are the game's own tag corners; bottom-left is a third corner for pairs and connections. Each offers the game's six colours plus dark blue, pink, purple, blue, teal, brown and beige. In the game's left-handed mode the corners mirror (top-left, bottom-left, and bottom-right for the third one).
-- **★ Speculation starter.** Marks the card a speculation started from, in the same colour as your speculation tags. The card gets a dashed ring and a star. By default a snapshot is taken automatically as the star is placed, star included, named for example “★ orange starts · Evie”. If the speculation fails, restore that snapshot to get back to where it started.
+- **Your own markers on every corner.** Press and hold a corner of a card, drag to a colour, let go. These are the script's markers: the game's own tags are not used. There are ten colours: yellow, red, green, orange, magenta, cyan, dark blue, pink, purple and teal.
+- **★ Speculation starter.** Hold the top-left corner to put a ★ on the card a speculation started from. It takes the colour of the first marker on that card. Hold it a second time to take a snapshot, named for example “★ orange starts · Evie”. If the speculation fails, restore that snapshot.
+- **Board snapshots.** A snapshot saves the whole board: who is innocent or criminal, every marker and every ★. Snapshots are kept per puzzle, so they survive a reload.
+- **Restore.** Puts a snapshot's markers back. **↶ Undo** goes back to how the board was before you restored.
+
+In the game's left-handed mode everything mirrors: the ★ goes top-right.
 
 ## Install
 
@@ -26,26 +28,30 @@ Your snapshots stay through updates, because they are stored with the script. If
 
 | Action | How |
 |---|---|
-| Open the card menu | **Alt+click** a card (Option+click on a Mac) |
-| Colour a corner | Card menu → pick a colour in that corner's section (the crossed swatch clears it). Each section sits where its corner is on the card. |
-| ★ Speculation starter | Card menu → pick a colour in the ★ section. One star per card: another colour replaces it, the same colour again removes it. |
-| Clear one card | Card menu → **Clear this card** (all three corners and the ★) |
-| Snapshot | **📸 Snapshot** in the panel, or **Alt+S** |
+| Colour a corner | **Press and hold** the top-right, bottom-right or bottom-left quarter of a card, drag to a colour and let go. The last colour you used is under the pointer, so hold and let go repeats it. Drag away from the picker, or press Esc, to cancel. |
+| Clear a corner | Hold it and let go on the crossed swatch |
+| ★ Speculation starter | **Hold the top-left** quarter |
+| Snapshot of a speculation start | **Hold the top-left again** on a card with a ★ |
+| Remove one ★, or clear one card | **Alt+click** the card (Option+click on a Mac) for the full menu |
+| Snapshot at any time | **📸 Snapshot** in the panel, or **Alt+S** |
 | Look at a snapshot | Click its thumbnail or **View**. Hover a cell for the details, including the clue. |
 | Rename | Click the snapshot's name and type |
 | Restore / Delete | Buttons on each snapshot. Delete asks for a second click. |
-| Clear corners / Clear ★ | Removes all of the script's corner colours, or every star (asks for a second click). The game's own tags stay; its **Clear** buttons handle those. |
+| Clear the whole board | **Clear all**: ★, ↗, ↙ or ↘ in the panel clears that corner on every card (asks for a second click) |
 | Move / collapse the panel | Drag its title bar / the **–** button |
 
-Right-click keeps working the way the game uses it: it sets a card's top-right tag. In ⚙ settings you can make right-click open this menu instead (Shift+right-click then gives the browser menu). The other settings turn off the automatic snapshot when a ★ is placed, and choose whether Restore also sets the game's own tags.
+A short click still opens the card, as always.
 
 ## Notes
 
 - Everything is stored by your userscript manager in your browser. Nothing is sent anywhere. The script runs only on cluesbysam.com.
 - A puzzle is recognised by its people and professions, so a daily puzzle and the same puzzle opened from the archive share snapshots.
-- How the game's corners work with the extra colours: picking one of the game's six colours sets the game's own tag, exactly as if you had tagged it in the game. Picking one of the seven extra colours clears the game's tag there and the script draws the corner itself, at the same size. If you then tag that corner in the game (right-click, or press and hold), the game's colour replaces the script's. The game's **Clear** buttons and revealing a card clear the extra colours on those corners too, just as they clear the game's tags.
+- The ★ is white while its card has no marker. It then takes the colour of the first marker you put there, and follows it if you change that marker's colour.
+- The game's own tags can still be set with the game's right-click, or a short click right on the top-right corner. Marking that corner with the script takes the game's tag off; tagging it in the game replaces the script's marker. Snapshots include the game's tags, and Restore puts them back by replaying the game's gesture (about 0.4 s each; you can turn this off in ⚙ settings).
+- Revealing a card clears its two tag-side markers, as the game does with its own tags. If you turned that off in the game's settings, the script keeps them too. The third corner and the ★ stay.
+- The game's **Clear tags** button only works when there are game tags on the board; use **Clear all** in the panel for the script's markers.
 - Snapshots record only what is revealed. They never read a hidden answer.
-- If your desktop uses Alt+drag to move windows (some Linux setups), Alt+click may be taken by the window manager. Use the right-click setting instead.
+- If your desktop uses Alt+drag to move windows (some Linux setups), Alt+click may be taken by the window manager. Holding corners works regardless.
 - If the game changes how its corner picker works, Restore lists the tags it could not set so you can set them by hand. Everything else keeps working.
 
 ## Tests
@@ -54,4 +60,4 @@ Right-click keeps working the way the game uses it: it sets a card's top-right t
 
 - `node test/run-test.js` runs the stand-in in Chromium with Playwright. It also checks the localStorage fallback, by running the script straight in the page with no `GM` functions.
 - `node test/run-firefox-test.js` runs the stand-in in Firefox with Selenium and geckodriver.
-- `node test/run-real-site.js` runs on the real cluesbysam.com in Chromium. It sets and restores corner tags but never reveals a card.
+- `node test/run-real-site.js` runs on the real cluesbysam.com in Chromium. It never reveals a card.

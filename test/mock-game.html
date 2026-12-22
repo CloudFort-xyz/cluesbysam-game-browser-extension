@@ -14,8 +14,8 @@
   .hint { font-size:12px; text-align:center; padding:0 6px; margin:4px 0 0; }
   .tag { position:absolute; right:0; width:34px; height:34px; background:var(--tag-color, transparent); }
   .tag.t0 { top:0; clip-path:polygon(0 0,100% 0,100% 100%); } .tag.t1 { bottom:0; clip-path:polygon(100% 0,100% 100%,0 100%); }
-  body.left-handed .tag { right:auto; left:0; }
-  body.left-handed .tag.t0 { clip-path:polygon(0 0,100% 0,0 100%); } body.left-handed .tag.t1 { clip-path:polygon(0 0,0 100%,100% 100%); }
+  :root.left-handed .tag { right:auto; left:0; }
+  :root.left-handed .tag.t0 { clip-path:polygon(0 0,100% 0,0 100%); } :root.left-handed .tag.t1 { clip-path:polygon(0 0,0 100%,100% 100%); }
   .bottom .tag { display:none; } .bottom { text-align:center; }
   .color-picker { position:absolute; right:-24px; top:0; background:#222; border:1px solid #888; padding:4px; z-index:30; }
 </style></head>
@@ -47,7 +47,7 @@ for (const [coord,name,prof,face,status,hint,tags] of P) {
 // Clear buttons: the first clears every top tag, the second every bottom tag.
 document.getElementById('clear-top').onclick = () => document.querySelectorAll('.tag.t0').forEach(t => t.setAttribute('style', tagStyle(0)));
 document.getElementById('clear-bottom').onclick = () => document.querySelectorAll('.tag.t1').forEach(t => t.setAttribute('style', tagStyle(0)));
-// Press-and-hold tag gesture, like the game: hold ~285 ms, drag 35 px per colour, release.
+// Press-and-hold tag gesture, like the game: hold 250 ms, drag 35 px per colour, release.
 window.gameLog = [];
 for (const card of document.querySelectorAll('.card')) {
   // Like the real game: right-click sets the top corner tag.
@@ -58,23 +58,28 @@ for (const card of document.querySelectorAll('.card')) {
     tagEl.setAttribute('style', tagStyle(cur ? 0 : 1));
     window.gameLog.push('contextmenu ' + card.querySelector('.coord').textContent);
   });
+  // A click opens the card, unless it ends a hold.
+  let held = false;
+  card.addEventListener('click', () => { if (!held) window.gameLog.push('tap ' + card.querySelector('.coord').textContent); });
   card.addEventListener('pointerdown', e => {
     if (e.button !== 0) return;
     window.gameLog.push('pointerdown ' + e.button + ' ' + card.querySelector('.coord').textContent);
     const r = card.getBoundingClientRect(); const corner = e.clientY < r.top + r.height / 2 ? 0 : 1;
     const tagEl = card.querySelectorAll('.tag')[corner];
     const cur = Number((/--tag-color-(\d)/.exec(tagEl.getAttribute('style')) || [0, 0])[1]);
-    let picker = null, y0 = e.clientY, active = true;
+    let picker = null, y0 = e.clientY;
+    held = false;
     const timer = setTimeout(() => {
+      held = true;
+      window.gameLog.push('picker ' + card.querySelector('.coord').textContent);
       picker = document.createElement('div'); picker.className = 'color-picker';
       picker.innerHTML = `<input type="range" min="0" max="6" value="${cur}">`; card.parentElement.appendChild(picker);
-    }, 285);
+    }, 250);
     const move = ev => { if (picker) picker.firstChild.value = Math.max(0, Math.min(6, cur + Math.round((ev.clientY - y0) / 35))); };
     const up = () => {
       clearTimeout(timer); window.removeEventListener('pointermove', move, true); card.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up);
       if (picker) { tagEl.setAttribute('style', tagStyle(Number(picker.firstChild.value))); picker.remove(); }
-      else window.gameLog.push('tap ' + card.querySelector('.coord').textContent);
     };
     card.setPointerCapture(e.pointerId);
     card.addEventListener('pointermove', move); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);

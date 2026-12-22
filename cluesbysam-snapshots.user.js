@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Clues by Sam – Snapshots & Extra Marks
 // @namespace    cbs-snapshots-userscript
-// @version      1.2.1
-// @description  Save snapshots of a Clues by Sam board (who is innocent or criminal, and every corner tag), add a bottom-left corner with 16 colours for pairs, and mark where a speculation started.
+// @version      1.3.0
+// @description  Press and hold a corner of a card to colour it with the script's own markers, hold the top-left corner to ★ the card a speculation started from, and save and restore snapshots of the whole board.
 // @homepageURL  https://github.com/CloudFort-xyz/cluesbysam-game-browser-extension
 // @updateURL    https://raw.githubusercontent.com/CloudFort-xyz/cluesbysam-game-browser-extension/main/cluesbysam-snapshots.user.js
 // @downloadURL  https://raw.githubusercontent.com/CloudFort-xyz/cluesbysam-game-browser-extension/main/cluesbysam-snapshots.user.js
@@ -49,29 +49,35 @@
 .cbsx-c-top { top: 0; right: 0; clip-path: polygon(0 0, 100% 0, 100% 100%); }
 .cbsx-c-bottom { bottom: 0; right: 0; clip-path: polygon(100% 0, 100% 100%, 0 100%); }
 .cbsx-c-free { bottom: 0; left: 0; clip-path: polygon(0 0, 0 100%, 100% 100%); }
-body.left-handed .cbsx-c-top { right: auto; left: 0; clip-path: polygon(0 0, 100% 0, 0 100%); }
-body.left-handed .cbsx-c-bottom { right: auto; left: 0; clip-path: polygon(0 0, 0 100%, 100% 100%); }
-body.left-handed .cbsx-c-free { left: auto; right: 0; clip-path: polygon(100% 0, 100% 100%, 0 100%); }
-.cbsx-ring {
+:root.left-handed .cbsx-c-top { right: auto; left: 0; clip-path: polygon(0 0, 100% 0, 0 100%); }
+:root.left-handed .cbsx-c-bottom { right: auto; left: 0; clip-path: polygon(0 0, 0 100%, 100% 100%); }
+:root.left-handed .cbsx-c-free { left: auto; right: 0; clip-path: polygon(100% 0, 100% 100%, 0 100%); }
+/* In the top-left corner, under the coordinate. */
+.cbsx-star {
   position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  border: 3px dashed var(--c);
-}
-.cbsx-stars {
-  position: absolute;
-  top: 2px;
-  right: 26px;
-  display: flex;
-  gap: 1px;
-  font-size: 17px;
-  line-height: 1;
-}
-body.left-handed .cbsx-stars { right: auto; left: 26px; }
-.cbsx-stars span {
+  top: 11px;
+  left: 3px;
+  font: 19px/1 system-ui, sans-serif;
   color: var(--c);
   text-shadow: 0 0 2px #000, 0 0 1px #000;
 }
+:root.left-handed .cbsx-star { left: auto; right: 3px; }
+
+/* ---------- press-and-hold colour picker ---------- */
+.cbsx-pick {
+  position: fixed;
+  z-index: 2147483600;
+  pointer-events: none;
+  padding: 8px;
+  background: #24242c;
+  border: 1px solid #4c4c5a;
+  border-radius: 10px;
+  box-shadow: 0 10px 30px rgba(0,0,0,.5);
+}
+.cbsx-pick .cbsx-sw { grid-template-columns: repeat(4, 30px); gap: 6px; }
+.cbsx-pick.cbsx-ui .cbsx-swatch { width: 30px; height: 30px; transition: none; }
+.cbsx-pl { margin-top: 7px; font-size: 12px; color: #c9c9d4; white-space: nowrap; }
+body.cbsx-holding, body.cbsx-holding * { user-select: none !important; -webkit-user-select: none !important; }
 
 /* ---------- shared UI ---------- */
 .cbsx-ui {
@@ -116,6 +122,7 @@ body.left-handed .cbsx-stars { right: auto; left: 26px; }
 .cbsx-mhint { margin: -5px 0 6px; font-size: 11px; color: #9a9aaa; }
 .cbsx-sw { display: grid; grid-template-columns: repeat(5, 24px); gap: 8px; }
 .cbsx-ui .cbsx-swatch {
+  display: block;
   width: 24px;
   height: 24px;
   padding: 0;
@@ -125,6 +132,7 @@ body.left-handed .cbsx-stars { right: auto; left: 26px; }
 }
 .cbsx-ui .cbsx-swatch:hover:not(:disabled) { background: var(--c); transform: scale(1.12); }
 .cbsx-ui .cbsx-swatch.cbsx-on { border-color: #fff; box-shadow: 0 0 0 2px #24242c, 0 0 0 4px #fff; }
+.cbsx-ui .cbsx-swatch.cbsx-starsw, .cbsx-ui .cbsx-swatch.cbsx-starsw:hover:not(:disabled) { background: #2d2d36; color: var(--c); font-size: 15px; line-height: 1; }
 .cbsx-ui .cbsx-swatch.cbsx-none {
   background: linear-gradient(135deg, transparent 45%, #e05555 45%, #e05555 55%, transparent 55%), #2d2d36;
 }
@@ -161,7 +169,9 @@ body.left-handed .cbsx-stars { right: auto; left: 26px; }
 .cbsx-ph button { padding: 0 8px; }
 .cbsx-pb { padding: 8px 10px 10px; overflow-y: auto; }
 .cbsx-collapsed .cbsx-pb { display: none; }
-.cbsx-row { display: flex; gap: 6px; }
+.cbsx-row { display: flex; gap: 6px; align-items: center; }
+.cbsx-row + .cbsx-row { margin-top: 6px; }
+.cbsx-row > span { color: #a9a9b8; font-size: 12px; }
 .cbsx-row .cbsx-primary { flex: 1; }
 .cbsx-status {
   display: flex;
@@ -255,25 +265,19 @@ body.left-handed .cbsx-stars { right: auto; left: 26px; }
 .cbsx-tri.cbsx-t0 { top: 0; right: 0; clip-path: polygon(0 0, 100% 0, 100% 100%); }
 .cbsx-tri.cbsx-t1 { bottom: 0; right: 0; clip-path: polygon(100% 0, 100% 100%, 0 100%); }
 .cbsx-tri.cbsx-tx { bottom: 0; left: 0; clip-path: polygon(0 0, 0 100%, 100% 100%); }
-body.left-handed .cbsx-tri.cbsx-t0 { right: auto; left: 0; clip-path: polygon(0 0, 100% 0, 0 100%); }
-body.left-handed .cbsx-tri.cbsx-t1 { right: auto; left: 0; clip-path: polygon(0 0, 0 100%, 100% 100%); }
-body.left-handed .cbsx-tri.cbsx-tx { left: auto; right: 0; clip-path: polygon(100% 0, 100% 100%, 0 100%); }
-.cbsx-mring {
+:root.left-handed .cbsx-tri.cbsx-t0 { right: auto; left: 0; clip-path: polygon(0 0, 100% 0, 0 100%); }
+:root.left-handed .cbsx-tri.cbsx-t1 { right: auto; left: 0; clip-path: polygon(0 0, 0 100%, 100% 100%); }
+:root.left-handed .cbsx-tri.cbsx-tx { left: auto; right: 0; clip-path: polygon(100% 0, 100% 100%, 0 100%); }
+.cbsx-mstar {
   position: absolute;
-  inset: 0;
-  border: 2px dashed var(--c);
-  border-radius: 3px;
-}
-.cbsx-mstars {
-  position: absolute;
-  top: -1px;
-  right: 9px;
-  font-size: 8px;
+  top: 0;
+  left: 1px;
+  font-size: 9px;
   line-height: 1;
-  display: flex;
+  color: var(--c);
+  text-shadow: 0 0 1px #000, 0 0 1px #000;
 }
-body.left-handed .cbsx-mstars { right: auto; left: 9px; }
-.cbsx-mstars b { color: var(--c); text-shadow: 0 0 1px #000, 0 0 1px #000; }
+:root.left-handed .cbsx-mstar { left: auto; right: 1px; }
 
 /* large version in the viewer */
 .cbsx-mini.cbsx-large { --cell-w: 116px; --cell-h: 112px; gap: 6px; }
@@ -293,9 +297,8 @@ body.left-handed .cbsx-mstars { right: auto; left: 9px; }
   -webkit-box-orient: vertical;
 }
 .cbsx-large .cbsx-tri { width: 26px; height: 26px; }
-.cbsx-large .cbsx-mring { border-width: 3px; border-radius: 8px; }
-.cbsx-large .cbsx-mstars { font-size: 16px; right: 28px; top: 3px; }
-body.left-handed .cbsx-large .cbsx-mstars { right: auto; left: 28px; }
+.cbsx-large .cbsx-mstar { font-size: 18px; left: 5px; top: 15px; }
+:root.left-handed .cbsx-large .cbsx-mstar { left: auto; right: 5px; }
 
 /* ---------- viewer modal ---------- */
 .cbsx-modal {
@@ -402,10 +405,11 @@ body.left-handed .cbsx-large .cbsx-mstars { right: auto; left: 28px; }
     ['#8a909a', 'gray'],
     ['#1a28ff', 'dark blue'],
   ];
-  // What the card menu offers. The first six are the game's own tag colours.
+  // What the corners offer. The first six look like the game's own tag colours. The other EXTRA
+  // colours stay defined so that marks made with older versions still show.
   const GAME_COLOURS = ['t1', 't2', 't3', 't4', 't5', 't6'];
-  const CORNER_PALETTE = [...GAME_COLOURS, 'x16', 'x3', 'x5', 'x6', 'x9', 'x12', 'x13'];
-  const STAR_PALETTE = [...GAME_COLOURS, 'x16', 'x3', 'x5'];
+  const CORNER_PALETTE = [...GAME_COLOURS, 'x16', 'x3', 'x5', 'x9'];
+  const NO_COLOUR = '#f5f5f5'; // a ★ on a card that has no marker yet
   const colorCss = (k) => {
     if (!k) return 'transparent';
     const n = Number(k.slice(1));
@@ -418,7 +422,7 @@ body.left-handed .cbsx-large .cbsx-mstars { right: auto; left: 28px; }
     String(s ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
   const clone = (o) => JSON.parse(JSON.stringify(o ?? null));
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  const leftHanded = () => document.body.classList.contains('left-handed');
+  const leftHanded = () => document.documentElement.classList.contains('left-handed');
   // Corners: "top" and "bottom" are the game's two tag corners, "free" is the one the game leaves empty.
   const CORNERS = ['top', 'bottom', 'free'];
   const cornerName = (w) =>
@@ -435,6 +439,16 @@ body.left-handed .cbsx-large .cbsx-mstars { right: auto; left: 28px; }
     for (const [coord, k] of Object.entries(o?.marks || {})) out[coord] = { free: k };
     return out;
   };
+  // Stars of a snapshot or stored puzzle, as {coord: {k, w, fixed}}: k is the star's colour (null
+  // until the card has a marker), w the corner it follows. Older versions kept a chosen colour: [k].
+  const originsOf = (o) => {
+    const out = {};
+    for (const [coord, v] of Object.entries(clone(o?.origins) || {}))
+      if (!Array.isArray(v)) out[coord] = v;
+      else if (v.length) out[coord] = { k: v[0], w: null, fixed: true };
+    return out;
+  };
+  const starCss = (o) => (o.k ? colorCss(o.k) : NO_COLOUR);
   const hash = (s) => {
     let h = 0x811c9dc5;
     for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193);
@@ -496,11 +510,11 @@ body.left-handed .cbsx-large .cbsx-mstars { right: auto; left: 28px; }
   let board = null;
   let key = null;
   let loadingKey = null;
-  // data: { corners: {coord: {top, bottom, free}}, origins: {coord: [colourKey]}, snapshots: [], updatedAt }
-  // corners.top / .bottom only hold the script's extra colours; the game's six live in the game's own tags.
+  // data: { corners: {coord: {top, bottom, free, order}}, origins: {coord: {k, w, fixed}}, snapshots: [], updatedAt }
+  // corners hold the script's own markers, order the sequence they were placed in (for the ★ colour).
   let data = null;
   let seen = {}; // coord -> { tags, flipped } as last read, to notice the game's own changes
-  let settings = { rightClick: false, autoSnap: true, restoreTags: true, collapsed: false, pos: null };
+  let settings = { lastColour: 't1', restoreTags: true, collapsed: false, pos: null };
   let restoring = null; // { stop: boolean }
   let undoSnap = null;
   let panelEl = null;
@@ -521,6 +535,7 @@ body.left-handed .cbsx-large .cbsx-mstars { right: auto; left: 28px; }
     if (loadingKey !== k) return;
     data = Object.assign({ origins: {}, snapshots: [] }, stored || {});
     data.corners = cornersOf(data);
+    data.origins = originsOf(data);
     delete data.marks;
     undoSnap = null;
     seen = {};
@@ -572,8 +587,16 @@ body.left-handed .cbsx-large .cbsx-mstars { right: auto; left: 28px; }
   }
 
   // Keep the script's colours on the game's corners in step with the game:
-  // - tagging a corner with the game's own colour replaces the script's colour there;
-  // - revealing a card clears its game corners, as the game does with its own tags.
+  // - tagging a corner in the game itself (its right-click or corner click) replaces the script's colour there;
+  // - revealing a card clears its game corners, as the game does with its own tags unless its
+  //   "clear tags" preference is off.
+  const gameClearsOnReveal = () => {
+    try {
+      return JSON.parse(localStorage.getItem('preferences') || '{}').autoClearTags !== false;
+    } catch {
+      return true;
+    }
+  };
   function reconcile() {
     if (!board || !data) return;
     let changed = false;
@@ -581,16 +604,22 @@ body.left-handed .cbsx-large .cbsx-mstars { right: auto; left: 28px; }
       const prev = seen[c.coord];
       seen[c.coord] = { tags: [...c.tags], flipped: !!c.status };
       if (!prev || restoring) continue;
+      const revealed = !prev.flipped && !!c.status;
+      const star = data.origins[c.coord];
+      if (revealed && star?.k && !star.fixed) {
+        star.fixed = true; // the card's markers go now; the star keeps its colour
+        changed = true;
+      }
       const corners = data.corners[c.coord];
       if (!corners) continue;
       for (const w of ['top', 'bottom']) {
         const now = c.tags[tagIdx[w]];
-        if (corners[w] && now && now !== prev.tags[tagIdx[w]]) {
+        if (corners[w] && now && !pendingTags.has(c.coord + ':' + w) && now !== prev.tags[tagIdx[w]]) {
           delete corners[w];
           changed = true;
         }
       }
-      if (!prev.flipped && c.status && (corners.top || corners.bottom)) {
+      if (revealed && (corners.top || corners.bottom) && gameClearsOnReveal()) {
         delete corners.top;
         delete corners.bottom;
         changed = true;
@@ -615,8 +644,8 @@ body.left-handed .cbsx-large .cbsx-mstars { right: auto; left: 28px; }
       let ov = host.querySelector(':scope > .cbsx-ov');
       const corners = data.corners[c.coord] || {};
       const shown = CORNERS.filter((w) => corners[w]);
-      const origins = data.origins[c.coord] || [];
-      if (!shown.length && !origins.length) {
+      const star = data.origins[c.coord];
+      if (!shown.length && !star) {
         ov?.remove();
         continue;
       }
@@ -632,7 +661,7 @@ body.left-handed .cbsx-large .cbsx-mstars { right: auto; left: 28px; }
           ? [c.el.offsetLeft + c.el.clientLeft, c.el.offsetTop + c.el.clientTop, c.el.clientWidth, c.el.clientHeight]
           : [0, 0, host.clientWidth, host.clientHeight];
       const radius = Math.max(0, (parseFloat(getComputedStyle(c.el).borderTopLeftRadius) || 8) - c.el.clientLeft) + 'px';
-      const sig = [geo.join(','), radius, JSON.stringify(corners), origins.join('|'), lh].join(';');
+      const sig = [geo.join(','), radius, JSON.stringify(corners), star ? starCss(star) : '', lh].join(';');
       if (ov.dataset.sig === sig) continue;
       ov.dataset.sig = sig;
       Object.assign(ov.style, {
@@ -644,10 +673,7 @@ body.left-handed .cbsx-large .cbsx-mstars { right: auto; left: 28px; }
       });
       ov.innerHTML =
         shown.map((w) => `<div class="cbsx-corner cbsx-c-${w}" style="${cornerStyle(corners[w])}"></div>`).join('') +
-        (origins.length
-          ? `<div class="cbsx-ring" style="--c:${colorCss(origins[0])}"></div>` +
-            `<div class="cbsx-stars">${origins.map((o) => `<span style="--c:${colorCss(o)}">★</span>`).join('')}</div>`
-          : '');
+        (star ? `<div class="cbsx-star" style="--c:${starCss(star)}">★</div>` : '');
     }
   }
 
@@ -699,7 +725,7 @@ body.left-handed .cbsx-large .cbsx-mstars { right: auto; left: 28px; }
       const corners = cornersOf(s);
       return s.cards.reduce((n, c) => n + CORNERS.filter((w) => effective(c, corners[c.coord], w)).length, 0);
     })(),
-    origins: Object.values(s.origins || {}).reduce((n, a) => n + a.length, 0),
+    origins: Object.keys(originsOf(s)).length,
   });
 
   // ---- setting the game's own corner tags
@@ -774,7 +800,7 @@ body.left-handed .cbsx-large .cbsx-mstars { right: auto; left: 28px; }
     await gestures;
     if (!isUndo) undoSnap = makeSnapshot('Before restore', true);
     data.corners = cornersOf(snap);
-    data.origins = clone(snap.origins) || {};
+    data.origins = originsOf(snap);
     save();
     renderOverlays();
     closeModal();
@@ -818,6 +844,7 @@ body.left-handed .cbsx-large .cbsx-mstars { right: auto; left: 28px; }
   function boardHTML(snap, large) {
     const byCoord = Object.fromEntries(snap.cards.map((c) => [c.coord, c]));
     const allCorners = cornersOf(snap);
+    const stars = originsOf(snap);
     let cells = '';
     for (let r = 1; r <= snap.rows; r++) {
       for (let ci = 0; ci < snap.cols; ci++) {
@@ -829,14 +856,14 @@ body.left-handed .cbsx-large .cbsx-mstars { right: auto; left: 28px; }
         }
         const corners = allCorners[coord];
         const [top, bottom, free] = CORNERS.map((w) => effective(c, corners, w));
-        const ors = snap.origins?.[coord] || [];
+        const star = stars[coord];
         const tip = [
           `${coord} ${c.name} (${c.profession})`,
           c.status ? c.status : 'unknown',
           top ? `${cornerName('top')}: ${colorName(top)}` : '',
           bottom ? `${cornerName('bottom')}: ${colorName(bottom)}` : '',
           free ? `${cornerName('free')}: ${colorName(free)}` : '',
-          ors.length ? `★ speculation start: ${ors.map(colorName).join(', ')}` : '',
+          star ? `★ speculation start${star.k ? ': ' + colorName(star.k) : ''}` : '',
           c.hint ? `“${c.hint}”` : '',
         ]
           .filter(Boolean)
@@ -850,11 +877,7 @@ body.left-handed .cbsx-large .cbsx-mstars { right: auto; left: 28px; }
           (top ? `<i class="cbsx-tri cbsx-t0" style="--c:${colorCss(top)}"></i>` : '') +
           (bottom ? `<i class="cbsx-tri cbsx-t1" style="--c:${colorCss(bottom)}"></i>` : '') +
           (free ? `<i class="cbsx-tri cbsx-tx" style="--c:${colorCss(free)}"></i>` : '') +
-          (ors.length
-            ? `<i class="cbsx-mring" style="--c:${colorCss(ors[0])}"></i><span class="cbsx-mstars">${ors
-                .map((o) => `<b style="--c:${colorCss(o)}">★</b>`)
-                .join('')}</span>`
-            : '') +
+          (star ? `<i class="cbsx-mstar" style="--c:${starCss(star)}">★</i>` : '') +
           '</div>';
       }
     }
@@ -875,7 +898,7 @@ body.left-handed .cbsx-large .cbsx-mstars { right: auto; left: 28px; }
       return;
     }
     const corners = data.corners[card.coord] || {};
-    const star = (data.origins[card.coord] || [])[0] || '';
+    const star = data.origins[card.coord];
     const cornerSection = (w) => {
       const cur = effective(card, corners, w) || '';
       return `<div class="cbsx-msec" data-sec="${w}">
@@ -885,8 +908,8 @@ body.left-handed .cbsx-large .cbsx-mstars { right: auto; left: 28px; }
     };
     const starSection = `<div class="cbsx-msec" data-sec="star">
         <div class="cbsx-ml">★ Speculation starter</div>
-        <div class="cbsx-mhint">click again removes</div>
-        <div class="cbsx-sw">${['', ...STAR_PALETTE].map((k) => swatch('data-act="origin"', k, k === star)).join('')}</div>
+        <div class="cbsx-mhint">in the colour of the first marker</div>
+        <div class="cbsx-sw">${swatch('data-act="origin"', '', !star)}<button class="cbsx-swatch cbsx-starsw${star ? ' cbsx-on' : ''}" data-act="origin" data-k="star" title="star" style="--c:${starCss(star || { k: firstMarker(card)?.k })}">★</button></div>
       </div>`;
     // Each section sits where its corner is on the card.
     const cells = leftHanded()
@@ -914,32 +937,71 @@ body.left-handed .cbsx-large .cbsx-mstars { right: auto; left: 28px; }
 
   // Changes to the game's own tags run one at a time, each replaying the hold-and-drag gesture.
   let gestures = Promise.resolve();
+  const pendingTags = new Set(); // "A1:top" while the script is changing that tag
   const queueGameTag = (coord, w, n) => {
+    const id = coord + ':' + w;
+    pendingTags.add(id);
     gestures = gestures
       .then(async () => {
-        const card = readBoard()?.cards.find((c) => c.coord === coord);
-        if (!card || card.tags[tagIdx[w]] === n) return;
-        const ok = await setGameTag(coord, tagIdx[w], n);
-        if (!ok) setStatus(`Could not set the game's ${cornerName(w)} tag on ${coord}; set it by hand.`, true);
+        // A press by the player can cut the gesture short, so look at the result and try again.
+        for (let i = 0; i < 4; i++) {
+          const card = readBoard()?.cards.find((c) => c.coord === coord);
+          if (!card || card.tags[tagIdx[w]] === n) return;
+          await setGameTag(coord, tagIdx[w], n);
+          await sleep(80);
+        }
+        setStatus(`Could not clear the game's own ${cornerName(w)} tag on ${coord}; clear it by hand.`, true);
       })
-      .catch(() => {});
+      .catch(() => {})
+      .then(() => {
+        const now = readBoard()?.cards.find((c) => c.coord === coord);
+        if (now && seen[coord]) seen[coord].tags = [...now.tags];
+        pendingTags.delete(id);
+      });
   };
 
-  // Puts colour k (or nothing) in corner w of a card.
+  // Puts colour k (or nothing) in corner w of a card, as the script's own marker. A tag the game has
+  // on that corner is taken off, so the two never overlap.
   function setCorner(card, w, k) {
     const corners = (data.corners[card.coord] ||= {});
-    if (w === 'free') {
-      if (k) corners.free = k;
-      else delete corners.free;
-    } else if (k && k[0] === 't') {
-      delete corners[w]; // a game colour lives in the game's own tag
-      queueGameTag(card.coord, w, Number(k.slice(1)));
+    const order = (corners.order || []).filter((o) => o !== w && corners[o]);
+    if (k) {
+      corners.order = corners[w] && corners.order ? corners.order : [...order, w];
+      corners[w] = k;
+      settings.lastColour = k;
+      saveSettings();
     } else {
-      if (k) corners[w] = k;
-      else delete corners[w];
-      queueGameTag(card.coord, w, 0);
+      delete corners[w];
+      corners.order = order;
     }
+    if (w !== 'free' && card.tags[tagIdx[w]]) queueGameTag(card.coord, w, 0);
     tidyCorners();
+    settleStar(card, w);
+  }
+
+  // The marker placed first on a card, as {w, k}. skip: a corner whose game tag is on its way out.
+  function firstMarker(card, skip) {
+    const corners = data.corners[card.coord] || {};
+    const w = (corners.order || []).find((o) => corners[o]) || CORNERS.find((o) => corners[o]);
+    if (w) return { w, k: corners[w] };
+    const g = ['top', 'bottom'].find((o) => o !== skip && card.tags[tagIdx[o]]);
+    return g ? { w: g, k: 't' + card.tags[tagIdx[g]] } : null;
+  }
+
+  // Keeps a card's ★ in the colour of the marker it follows, or finds it the first marker to follow.
+  // With no marker left it keeps the colour it had.
+  function settleStar(card, changedCorner) {
+    const star = data.origins[card.coord];
+    if (!star || star.fixed) return;
+    const own = star.w && data.corners[card.coord]?.[star.w];
+    const m = own ? { w: star.w, k: own } : firstMarker(card, changedCorner);
+    star.w = m?.w || null;
+    if (m) star.k = m.k;
+  }
+
+  function placeStar(card) {
+    data.origins[card.coord] = { k: null, w: null };
+    settleStar(card);
   }
 
   function onMenuClick(e) {
@@ -953,20 +1015,13 @@ body.left-handed .cbsx-large .cbsx-mstars { right: auto; left: 28px; }
       case 'corner':
         setCorner(card, btn.dataset.w, k);
         break;
-      case 'origin': {
-        const current = (data.origins[coord] || [])[0] || '';
-        if (!k || k === current) {
-          delete data.origins[coord];
-        } else {
-          data.origins[coord] = [k];
-          // Taken after the star is placed, so the snapshot records where the speculation started.
-          if (settings.autoSnap) takeSnapshot(`★ ${colorName(k)} starts · ${card.name || coord}`, true);
-        }
+      case 'origin':
+        if (!k) delete data.origins[coord];
+        else if (!data.origins[coord]) placeStar(card);
         break;
-      }
       case 'clear-card':
-        for (const w of CORNERS) setCorner(card, w, '');
         delete data.origins[coord];
+        for (const w of CORNERS) setCorner(card, w, '');
         break;
       case 'snap':
         takeSnapshot();
@@ -1014,17 +1069,14 @@ body.left-handed .cbsx-large .cbsx-mstars { right: auto; left: 28px; }
       <div class="cbsx-pb">
         <div class="cbsx-row">
           <button data-act="snap" class="cbsx-primary" title="Alt+S">📸 Snapshot</button>
-          <button data-act="clear-marks" class="cbsx-clear-marks"></button>
-          <button data-act="clear-origins" title="Remove every ★ speculation start">Clear ★</button>
         </div>
+        <div class="cbsx-row cbsx-clears"></div>
         <div class="cbsx-status" hidden></div>
         <div class="cbsx-settings" hidden>
-          <label><input type="checkbox" data-set="rightClick"> Right-click also opens this menu (replaces the game's own right-click, which sets the top-right tag)</label>
-          <label><input type="checkbox" data-set="autoSnap"> Take a snapshot automatically when a ★ speculation starts</label>
-          <label><input type="checkbox" data-set="restoreTags"> Restore also puts the game's own corner tags back</label>
+          <label><input type="checkbox" data-set="restoreTags"> Restore also puts back tags made with the game itself</label>
         </div>
         <div class="cbsx-list"></div>
-        <div class="cbsx-help"><b>Alt+click</b> a card to colour its corners and mark a ★ speculation starter.</div>
+        <div class="cbsx-help"><b>Hold a corner</b> of a card to colour it: drag to a colour and let go. <b>Hold the ★ corner</b> to mark a speculation starter; hold it again for a snapshot. <b>Alt+click</b> a card for the full menu.</div>
       </div>`;
     document.body.appendChild(panelEl);
     panelEl.addEventListener('click', onPanelClick);
@@ -1038,9 +1090,17 @@ body.left-handed .cbsx-large .cbsx-mstars { right: auto; left: 28px; }
     if (!panelEl) return;
     panelEl.classList.toggle('cbsx-collapsed', !!settings.collapsed);
     panelEl.querySelector('.cbsx-collapse').textContent = settings.collapsed ? '+' : '–';
-    panelEl.querySelector('.cbsx-clear-marks').textContent = 'Clear corners';
-    panelEl.querySelector('.cbsx-clear-marks').title =
-      "Remove the script's corner colours (the extra colours and the third corner). The game's own tags stay: use the game's Clear buttons for those.";
+    // Same order as on a card: ★ and top on the first side, then the bottom corners.
+    const clears = leftHanded() ? ['top', 'star', 'bottom', 'free'] : ['star', 'top', 'free', 'bottom'];
+    panelEl.querySelector('.cbsx-clears').innerHTML =
+      '<span>Clear all</span>' +
+      clears
+        .map((w) =>
+          w === 'star'
+            ? '<button data-act="clear-origins" title="Remove the ★ from every card">★</button>'
+            : `<button data-act="clear-marks" data-w="${w}" title="Clear the ${cornerName(w)} corner of every card">${cornerArrow(w)}</button>`,
+        )
+        .join('');
     panelEl.querySelector('.cbsx-settings').hidden = !showSettings;
     for (const box of panelEl.querySelectorAll('[data-set]')) box.checked = !!settings[box.dataset.set];
     for (const b of panelEl.querySelectorAll('.cbsx-row button')) b.disabled = !data || !!restoring;
@@ -1118,14 +1178,19 @@ body.left-handed .cbsx-large .cbsx-mstars { right: auto; left: 28px; }
       case 'snap':
         takeSnapshot();
         break;
-      case 'clear-marks':
+      case 'clear-marks': {
         if (!data || !confirmClick(btn, 'Sure?')) return;
-        data.corners = {};
+        const w = btn.dataset.w;
+        board = readBoard() || board;
+        for (const v of Object.values(data.corners)) delete v[w];
+        tidyCorners();
+        if (w !== 'free') for (const c of board.cards) if (c.tags[tagIdx[w]]) queueGameTag(c.coord, w, 0);
         save();
         renderOverlays();
-        flash("Cleared the script's corner colours");
+        flash(`Cleared every ${cornerName(w)} corner`);
         renderPanel();
         break;
+      }
       case 'clear-origins':
         if (!data || !confirmClick(btn, 'Sure?')) return;
         data.origins = {};
@@ -1252,16 +1317,150 @@ body.left-handed .cbsx-large .cbsx-mstars { right: auto; left: 28px; }
     if (!board.grid.contains(e.target)) return null;
     return board.cards.find((c) => c.container?.contains(e.target)) || null;
   }
-  const isTrigger = (e) => (e.button === 0 && e.altKey) || (e.button === 2 && settings.rightClick && !e.shiftKey);
+  const isTrigger = (e) => e.button === 0 && e.altKey;
+
+  // ---- press and hold on a corner
+  // A short press goes to the game as usual. Just before the game's own hold (250 ms) would open its
+  // tag picker, the script cancels that gesture and takes over the press with its own picker.
+  const TAKE_OVER_MS = 200;
+  let press = null; // { id, card, corner, timer, held, x, y, moved, k, el, touch }
+  let swallowClickUntil = 0;
+
+  // Which corner a point on the card belongs to: the card is split into four quarters.
+  function cornerAt(card, x, y) {
+    const b = card.el.getBoundingClientRect();
+    const tagSide = x > b.left + b.width / 2 !== leftHanded();
+    const upper = y < b.top + b.height / 2;
+    return upper ? (tagSide ? 'top' : 'star') : tagSide ? 'bottom' : 'free';
+  }
+
+  function startPress(e, card) {
+    endPress();
+    press = { id: e.pointerId, card, corner: cornerAt(card, e.clientX, e.clientY), x: e.clientX, y: e.clientY, touch: e.pointerType !== 'mouse' };
+    press.timer = setTimeout(takeOver, TAKE_OVER_MS);
+  }
+
+  function takeOver() {
+    const p = press;
+    if (!p) return;
+    p.held = true;
+    window.dispatchEvent(new PointerEvent('pointercancel', { pointerId: p.id, pointerType: p.touch ? 'touch' : 'mouse' }));
+    try {
+      p.card.el.setPointerCapture(p.id); // the game let go of it; keeps the drag ours outside the window
+    } catch {}
+    document.body.classList.add('cbsx-holding');
+    if (restoring) flash('Wait until the restore has finished');
+    else if (p.corner === 'star') holdStar(p.card);
+    else openPicker(p);
+  }
+
+  // First hold: place the ★. Hold again: snapshot of the board as it is now, star included.
+  function holdStar(card) {
+    const star = data.origins[card.coord];
+    const who = card.name || card.coord;
+    if (star) {
+      takeSnapshot(`★ ${star.k ? colorName(star.k) + ' ' : ''}starts · ${who}`, true);
+      return;
+    }
+    placeStar(card);
+    save();
+    renderOverlays();
+    flash(`★ on ${who}. Hold it again for a snapshot.`);
+  }
+
+  // The colour used last sits under the pointer, so hold and let go repeats it.
+  function openPicker(p) {
+    p.k = CORNER_PALETTE.includes(settings.lastColour) ? settings.lastColour : CORNER_PALETTE[0];
+    p.el = document.createElement('div');
+    p.el.className = 'cbsx-pick cbsx-ui';
+    p.el.dataset.cbsx = '';
+    p.el.innerHTML = `<div class="cbsx-sw">${['', ...CORNER_PALETTE].map((k) => swatch('', k, false)).join('')}</div><div class="cbsx-pl"></div>`;
+    document.body.appendChild(p.el);
+    const box = p.el.getBoundingClientRect();
+    const b = p.el.querySelector(`[data-k="${p.k}"]`).getBoundingClientRect();
+    p.el.style.left = Math.max(4, Math.min(p.x - (b.left + b.width / 2 - box.left), innerWidth - box.width - 4)) + 'px';
+    p.el.style.top = Math.max(4, Math.min(p.y - (b.top + b.height / 2 - box.top), innerHeight - box.height - 4)) + 'px';
+    showPick(p);
+  }
+  function showPick(p) {
+    for (const b of p.el.querySelectorAll('.cbsx-swatch')) b.classList.toggle('cbsx-on', b.dataset.k === p.k);
+    p.el.querySelector('.cbsx-pl').textContent = `${cornerArrow(p.corner)} ${p.k == null ? 'let go to cancel' : p.k ? colorName(p.k) : 'clear'}`;
+  }
+  function movePick(p, x, y) {
+    if (!p.moved && Math.hypot(x - p.x, y - p.y) < 8) return;
+    p.moved = true;
+    const box = p.el.getBoundingClientRect();
+    const inside = x > box.left - 12 && x < box.right + 12 && y > box.top - 12 && y < box.bottom + 12;
+    let best = null;
+    for (const b of inside ? p.el.querySelectorAll('.cbsx-swatch') : []) {
+      const r = b.getBoundingClientRect();
+      const d = Math.hypot(x - (r.left + r.width / 2), y - (r.top + r.height / 2));
+      if (!best || d < best.d) best = { d, k: b.dataset.k };
+    }
+    p.k = best ? best.k : null;
+    showPick(p);
+  }
+
+  function endPress(commit) {
+    const p = press;
+    if (!p) return;
+    press = null;
+    clearTimeout(p.timer);
+    p.el?.remove();
+    document.body.classList.remove('cbsx-holding');
+    if (!commit || !p.el || p.k == null || !data) return;
+    board = readBoard() || board;
+    const card = board.cards.find((c) => c.coord === p.card.coord);
+    if (!card) return;
+    setCorner(card, p.corner, p.k);
+    save();
+    renderOverlays();
+    renderPanel();
+  }
+
+  window.addEventListener(
+    'pointermove',
+    (e) => {
+      if (!e.isTrusted || !press?.held || e.pointerId !== press.id) return;
+      e.stopPropagation();
+      if (!press.touch && !e.buttons) endPress(); // released where the page could not see it
+      else if (press.el) movePick(press, e.clientX, e.clientY);
+    },
+    true,
+  );
+  for (const type of ['pointerup', 'pointercancel']) {
+    window.addEventListener(
+      type,
+      (e) => {
+        if (!e.isTrusted || !press || e.pointerId !== press.id) return;
+        if (press.held) {
+          e.stopPropagation();
+          swallowClickUntil = Date.now() + 400; // the click that follows must not open the card
+          if (press.el && type === 'pointerup') movePick(press, e.clientX, e.clientY);
+        }
+        endPress(type === 'pointerup');
+      },
+      true,
+    );
+  }
+  window.addEventListener('blur', () => endPress());
+  window.addEventListener('touchmove', (e) => press?.held && e.cancelable && e.preventDefault(), { capture: true, passive: false });
 
   window.addEventListener(
     'pointerdown',
     (e) => {
       if (menuEl && !menuEl.contains(e.target)) closeMenu();
-      if (!isTrigger(e)) return;
+      if (!e.isTrusted) return; // the script's own replay of the game's gesture
+      swallowClickUntil = 0;
+      if (press && e.pointerId !== press.id) endPress(); // a second finger
+      if (e.button !== 0) return;
       board = readBoard() || board;
       const card = cardFromEvent(e);
       if (!card) return;
+      if (!isTrigger(e)) {
+        if (data && board.key === key && e.isPrimary && !e.ctrlKey) startPress(e, card);
+        return;
+      }
       // Keep the game from starting its own press-and-hold gesture.
       e.stopPropagation();
       e.preventDefault();
@@ -1273,7 +1472,8 @@ body.left-handed .cbsx-large .cbsx-mstars { right: auto; left: 28px; }
     window.addEventListener(
       type,
       (e) => {
-        if (isTrigger(e) && cardFromEvent(e)) {
+        if ((isTrigger(e) && cardFromEvent(e)) || (type === 'click' && e.isTrusted && Date.now() < swallowClickUntil)) {
+          if (type === 'click') swallowClickUntil = 0;
           e.stopPropagation();
           e.preventDefault();
         }
@@ -1284,7 +1484,8 @@ body.left-handed .cbsx-large .cbsx-mstars { right: auto; left: 28px; }
   window.addEventListener(
     'contextmenu',
     (e) => {
-      if (settings.rightClick && !e.shiftKey && cardFromEvent(e)) {
+      // Touch screens turn a long press into a right-click, which would set the game's tag.
+      if (press?.touch || (e.pointerType === 'touch' && Date.now() < swallowClickUntil)) {
         e.preventDefault();
         e.stopPropagation();
       }
@@ -1295,7 +1496,9 @@ body.left-handed .cbsx-large .cbsx-mstars { right: auto; left: 28px; }
     'keydown',
     (e) => {
       if (e.key === 'Escape') {
-        if (menuEl || modalEl) {
+        if (menuEl || modalEl || press?.held) {
+          if (press?.held) swallowClickUntil = Date.now() + 60000; // until the button is let go
+          endPress();
           closeMenu();
           closeModal();
           e.stopPropagation();
@@ -1330,7 +1533,7 @@ body.left-handed .cbsx-large .cbsx-mstars { right: auto; left: 28px; }
 
   // ------------------------------------------------------------------ start
   store.get(SETTINGS_KEY).then((s) => {
-    if (s) settings = Object.assign(settings, s);
+    for (const k of Object.keys(settings)) if (s && k in s) settings[k] = s[k];
     applyPanelPos();
     renderPanel();
     sync();

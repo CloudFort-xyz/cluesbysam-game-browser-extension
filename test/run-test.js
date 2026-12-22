@@ -47,181 +47,217 @@ const check = (ok, msg) => {
   const menuPick = async (coord, act, k) => {
     await card(coord).click({ modifiers: ['Alt'], position: { x: 60, y: 120 } });
     await page.waitForSelector('.cbsx-menu');
-    await page.click(`.cbsx-menu ${swatchSel(act, k)}`);
+    await page.click(`.cbsx-menu ${act === 'clear-card' ? '[data-act="clear-card"]' : swatchSel(act, k)}`);
     await page.waitForTimeout(150);
   };
-  // --- right-click still belongs to the game (it sets the top tag there)
-  await card('D3').click({ button: 'right', position: { x: 60, y: 120 } });
-  await page.waitForTimeout(150);
-  check((await page.locator('.cbsx-menu').count()) === 0 && JSON.stringify(await tagsOf('D3')) === '[0,0]', "right-click reaches the game's own handler");
-  await card('D3').click({ button: 'right', position: { x: 60, y: 120 } });
-  check(JSON.stringify(await tagsOf('D3')) === '[3,0]' || JSON.stringify(await tagsOf('D3')) === '[1,0]', 'game right-click toggled the tag back');
+  const log = () => page.evaluate(() => window.gameLog.join('|'));
+  // Press and hold a quarter of a card: 'top' | 'bottom' (tag side), 'star' | 'free' (other side).
+  // k: colour to drag to; undefined = let go without moving; 'out' = drag away and let go.
+  const hold = async (coord, w, k, { left = false, shot } = {}) => {
+    const b = await card(coord).boundingBox();
+    const right = (w === 'top' || w === 'bottom') !== left;
+    await page.mouse.move(b.x + b.width * (right ? 0.8 : 0.2), b.y + b.height * (w === 'top' || w === 'star' ? 0.2 : 0.8));
+    await page.mouse.down();
+    await page.waitForTimeout(350);
+    if (k === 'out') await page.mouse.move(b.x + 500 > 1090 ? 5 : b.x + 500, b.y, { steps: 5 });
+    else if (k !== undefined) {
+      const s = await page.locator(`.cbsx-pick [data-k="${k}"]`).boundingBox();
+      await page.mouse.move(s.x + s.width / 2, s.y + s.height / 2, { steps: 5 });
+    }
+    if (shot) await page.screenshot({ path: path.join(OUT, shot) });
+    await page.mouse.up();
+    await page.waitForTimeout(200);
+  };
+  // What the script draws on a card, e.g. "free:t1 top:x5 ★t4"
+  const drawn = (coord) =>
+    page.evaluate((c) => {
+      const el = [...document.querySelectorAll('.card')].find((x) => x.querySelector('.coord').textContent === c);
+      const key = (e) => /--c:\s*(var\(--tag-color-\d|#\w+)/.exec(e.getAttribute('style'))[1].replace('var(--tag-color-', 't');
+      return [
+        ...[...el.parentElement.querySelectorAll('.cbsx-corner')].map((d) => d.className.replace('cbsx-corner cbsx-c-', '') + ':' + key(d)).sort(),
+        ...[...el.parentElement.querySelectorAll('.cbsx-star')].map((d) => '★' + key(d)),
+      ].join(' ');
+    }, coord);
+  const is = async (coord, want, msg) => {
+    const got = await drawn(coord);
+    check(got === want, `${msg} [${coord}: ${got || 'nothing'}]${got === want ? '' : ` wanted ${want || 'nothing'}`}`);
+  };
+  const waitTags = (coord, want) =>
+    page
+      .waitForFunction(([c, w]) => {
+        const el = [...document.querySelectorAll('.card')].find((x) => x.querySelector('.coord').textContent === c);
+        return JSON.stringify([...el.querySelectorAll('.tag')].map((t) => Number((/--tag-color-(\d)/.exec(t.getAttribute('style')) || [0, 0])[1]))) === w;
+      }, [coord, want], { timeout: 5000 })
+      .then(() => true, () => false);
+  const items = () => page.locator('.cbsx-item').count();
+  const restored = (re) => page.waitForFunction((r) => new RegExp(r).test(document.querySelector('.cbsx-status')?.textContent || ''), re, { timeout: 15000 });
 
-  // --- Alt+click opens our menu and the game never sees the press
-  await card('A1').click({ modifiers: ['Alt'], position: { x: 60, y: 120 } });
-  await page.waitForSelector('.cbsx-menu');
-  await page.screenshot({ path: path.join(OUT, '1-menu.png') });
-  check((await page.evaluate(() => window.gameLog.filter((l) => /^(pointerdown|tap)/.test(l)).length)) === 0, 'Alt+click is not passed to the game');
-  await page.keyboard.press('Escape');
-  check((await page.locator('.cbsx-menu').count()) === 0, 'Escape closes the menu');
+  // --- press and hold: the script's own markers, never the game's
+  await hold('A2', 'top');
+  await is('A2', 'top:t1', 'hold top-right and let go: yellow, drawn by the script');
+  await hold('A2', 'bottom', 't2', { shot: '1-hold-picker.png' });
+  await is('A2', 'bottom:t2 top:t1', 'hold bottom-right and drag to red');
+  await hold('A2', 'free', 'x5');
+  await is('A2', 'bottom:t2 free:#9c6bff top:t1', 'hold bottom-left and drag to purple');
+  await hold('C3', 'top');
+  await is('C3', 'top:#9c6bff', 'hold and let go repeats the last colour');
+  await hold('A2', 'free', 'out');
+  await is('A2', 'bottom:t2 free:#9c6bff top:t1', 'dragging away and letting go changes nothing');
+  await hold('A2', 'bottom', '');
+  await is('A2', 'free:#9c6bff top:t1', 'the crossed swatch clears the corner');
+  check(JSON.stringify(await tagsOf('A2')) === '[0,0]' && !/picker|tap/.test(await log()), "the game's tags stay empty, its picker never opens, no card is opened");
+  const offered = await (async () => {
+    const b = await card('C1').boundingBox();
+    await page.mouse.move(b.x + 110, b.y + 30);
+    await page.mouse.down();
+    await page.waitForTimeout(350);
+    const ks = await page.evaluate(() => [...document.querySelectorAll('.cbsx-pick .cbsx-swatch')].map((e) => e.dataset.k).join(' '));
+    await page.keyboard.press('Escape');
+    const gone = (await page.locator('.cbsx-pick').count()) === 0;
+    await page.mouse.up();
+    await page.waitForTimeout(100);
+    check(gone && (await drawn('C1')) === '' && !/tap/.test(await log()), 'Escape during a hold cancels it');
+    return ks;
+  })();
+  check(offered === ' t1 t2 t3 t4 t5 t6 x16 x3 x5 x9', `colours offered:${offered}`);
+  await card('A2').click({ position: { x: 100, y: 60 } });
+  check(/tap A2/.test(await log()), 'a short click still opens the card in the game');
 
-  // --- bottom-left pair marks
-  await menuPick('A1', 'mark', 'x6');
-  await menuPick('B2', 'mark', 'x6');
-  await menuPick('C2', 'mark', 'x9');
-  check((await page.locator('.card-container .cbsx-corner').count()) === 3, 'three bottom-left corner colours drawn');
+  // --- a tag made with the game itself is taken off when the script marks that corner
+  await hold('D1', 'top', 't3');
+  check((await waitTags('D1', '[0,0]')) && (await drawn('D1')) === 'top:t3', "the script's green replaces the game's red tag on D1");
+  await page.waitForTimeout(300);
+  await hold('D3', 'top', 't1');
+  await hold('B3', 'top', 't1'); // straight after, while the game's tag on D3 is being taken off
+  check((await waitTags('D3', '[0,0]')) && (await drawn('D3')) === 'top:t1' && (await drawn('B3')) === 'top:t1', 'marking another card meanwhile disturbs neither');
+  check(JSON.stringify(await tagsOf('B3')) === '[0,0]', 'and leaves no game tag there');
 
-  // --- speculation start → automatic snapshot first
-  await menuPick('A1', 'origin', 't4');
-  check((await page.locator('.cbsx-stars span').count()) === 1, 'speculation star drawn on A1');
+  // --- ★: first hold places it, second hold takes the snapshot
+  await hold('A2', 'star');
+  await is('A2', 'free:#9c6bff top:t1 ★t1', "★ takes the colour of the card's first marker");
+  check((await items()) === 0, 'placing the ★ takes no snapshot');
+  await hold('A2', 'star');
   const firstName = await page.locator('.cbsx-item .cbsx-name-in').first().inputValue();
-  check(firstName === '★ orange starts · Amy', `auto snapshot named “${firstName}”`);
+  check((await items()) === 1 && firstName === '★ yellow starts · Evie', `holding it again takes one: “${firstName}”`);
+  check((await page.locator('.cbsx-item .cbsx-mstar').count()) === 1, 'the snapshot shows the ★');
+  await hold('D4', 'star');
+  await is('D4', '★#f5f5f5', '★ on a card without a marker is white');
+  await hold('D4', 'bottom', 't6');
+  await is('D4', 'bottom:t6 ★t6', 'and takes the colour of the first marker placed after it');
+  await menuPick('D4', 'clear-card');
+  await is('D4', '', '“Clear this card” clears its markers and the ★');
+  await hold('B4', 'top', 't4');
+  await hold('B4', 'star');
+  await hold('B4', 'free', 'x3');
+  await is('B4', 'free:#ff8fc7 top:t4 ★t4', 'a second marker does not change it');
+  await hold('B4', 'top', 't5');
+  await is('B4', 'free:#ff8fc7 top:t5 ★t5', 'recolouring the first marker does');
+  check((await page.locator('.cbsx-ring, .cbsx-mring').count()) === 0, 'no outline');
+  await page.screenshot({ path: path.join(OUT, '2-board-with-marks.png') });
 
-  // --- manual snapshot (Alt+S)
+  // --- right-click stays with the game
+  await card('C4').click({ button: 'right', position: { x: 60, y: 120 } });
+  await page.waitForTimeout(150);
+  check((await page.locator('.cbsx-menu').count()) === 0 && JSON.stringify(await tagsOf('C4')) === '[1,5]', "right-click reaches the game's own handler");
+
+  // --- Alt+S, clear per corner, restore, undo
   await page.mouse.click(10, 10);
   await page.keyboard.press('Alt+KeyS');
   await page.waitForTimeout(150);
-  check((await page.locator('.cbsx-item').count()) === 2, 'Alt+S adds a second snapshot');
-  await page.screenshot({ path: path.join(OUT, '2-board-with-marks.png') });
+  check((await items()) === 2, 'Alt+S adds a second snapshot');
+  const clear = async (sel) => {
+    await page.click(`.cbsx-panel ${sel}`);
+    await page.click(`.cbsx-panel ${sel}`);
+    await page.waitForTimeout(150);
+  };
+  await clear('[data-act="clear-marks"][data-w="top"]');
+  await is('B4', 'free:#ff8fc7 ★t5', 'Clear ↗ clears only that corner; the ★ keeps its colour');
+  check(await waitTags('C4', '[0,5]'), "and takes the game's own tags off that corner too");
+  await page.waitForTimeout(600);
+  await clear('[data-act="clear-marks"][data-w="free"]');
+  await clear('[data-act="clear-origins"]');
+  check((await page.locator('.cbsx-ov').count()) === 0, 'Clear ↙ and Clear ★ remove the rest');
+  check(await waitTags('A1', '[0,0]'), 'every top game tag is gone');
+  await page.waitForTimeout(4000);
 
-  // --- change things: game tags by a real press-and-hold, our marks cleared
-  const box = await card('C1').boundingBox();
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height * 0.25);
-  await page.mouse.down();
-  await page.waitForTimeout(400);
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height * 0.25 + 70);
-  await page.mouse.up();
-  check(JSON.stringify(await tagsOf('C1')) === '[2,4]', `real hold gesture changed C1 tags to ${JSON.stringify(await tagsOf('C1'))}`);
-  const before = await tagsOf('A1');
-  await page.click('.cbsx-panel [data-act="clear-marks"]');
-  await page.click('.cbsx-panel [data-act="clear-marks"]');
-  await page.click('.cbsx-panel [data-act="clear-origins"]');
-  await page.click('.cbsx-panel [data-act="clear-origins"]');
-  await page.waitForTimeout(150);
-  check((await page.locator('.cbsx-ov').count()) === 0, 'Clear buttons remove every mark and star');
-
-  // --- view & restore the manual snapshot (newest = first)
   await page.locator('.cbsx-item [data-act="view"]').first().click();
   await page.waitForSelector('.cbsx-modal');
   await page.screenshot({ path: path.join(OUT, '3-viewer.png') });
   await page.click('.cbsx-modal [data-act="restore"]');
-  await page.waitForFunction(() => /Restored/.test(document.querySelector('.cbsx-status')?.textContent || ''), null, { timeout: 15000 });
-  check(JSON.stringify(await tagsOf('C1')) === '[0,4]', `restore put the game's C1 tags back: ${JSON.stringify(await tagsOf('C1'))}`);
-  check((await page.locator('.card-container .cbsx-corner').count()) === 3, 'restore brought back the three ↙ marks');
-  check((await page.locator('.cbsx-stars span').count()) === 1, 'restore brought back the ★');
+  await restored('Restored');
   console.log('      status:', await page.locator('.cbsx-status').textContent());
-
-  // --- undo the restore
-  await page.click('.cbsx-status [data-act="undo"]');
-  await page.waitForFunction(() => /Undone/.test(document.querySelector('.cbsx-status')?.textContent || ''), null, { timeout: 15000 });
-  check(JSON.stringify(await tagsOf('C1')) === '[2,4]' && (await page.locator('.cbsx-ov').count()) === 0, 'undo returns to the state before restore');
-
-  // --- restore the auto snapshot (before the speculation): marks, no star
-  await page.locator('.cbsx-item [data-act="restore"]').nth(1).click();
-  await page.waitForFunction(() => /Restored/.test(document.querySelector('.cbsx-status')?.textContent || ''), null, { timeout: 15000 });
-  check((await page.locator('.cbsx-stars span').count()) === 1 && (await page.locator('.cbsx-corner').count()) === 3, 'auto snapshot includes the ★ it was taken for');
-  check((await page.locator('.cbsx-item').nth(1).locator('.cbsx-mstars b').count()) === 1, 'the auto snapshot thumbnail shows the ★');
+  await is('B4', 'free:#ff8fc7 top:t5 ★t5', 'restore brings back markers and ★');
+  check(JSON.stringify(await tagsOf('C4')) === '[1,5]' && JSON.stringify(await tagsOf('A1')) === '[4,0]', "restore puts the game's own tags back too");
   await page.screenshot({ path: path.join(OUT, '4-after-restore.png') });
+  await page.click('.cbsx-status [data-act="undo"]');
+  await restored('Undone');
+  check((await page.locator('.cbsx-ov').count()) === 0 && JSON.stringify(await tagsOf('C4')) === '[0,5]', 'undo returns to the state before restore');
+  await page.locator('.cbsx-item [data-act="restore"]').first().click();
+  await restored('Restored');
 
-  // --- persistence after reload
-  await page.reload();
-  await page.waitForSelector('.cbsx-item');
-  check((await page.locator('.cbsx-item').count()) === 2, 'snapshots survive a reload');
-  check((await page.locator('.cbsx-corner').count()) === 3, 'marks survive a reload');
-
-  // --- rename
+  // --- persistence and rename
   await page.locator('.cbsx-name-in').first().fill('My theory');
   await page.locator('.cbsx-name-in').first().press('Enter');
   await page.locator('.cbsx-title').click();
   await page.reload();
   await page.waitForSelector('.cbsx-item');
-  check((await page.locator('.cbsx-name-in').first().inputValue()) === 'My theory', 'rename is saved');
+  check((await items()) === 2 && (await page.locator('.cbsx-name-in').first().inputValue()) === 'My theory', 'snapshots and names survive a reload');
+  await is('B4', 'free:#ff8fc7 top:t5 ★t5', 'markers and ★ survive a reload');
 
-  // --- the redesigned menu: four sections, each where its corner is on the card
-  await card('D1').click({ modifiers: ['Alt'], position: { x: 60, y: 120 } });
+  // --- Alt+click: the full menu
+  await card('B4').click({ modifiers: ['Alt'], position: { x: 60, y: 120 } });
   await page.waitForSelector('.cbsx-menu');
   await page.screenshot({ path: path.join(OUT, '6-new-menu.png'), clip: await page.locator('.cbsx-menu').boundingBox() });
+  check(!/pointerdown/.test(await log()), 'Alt+click is not passed to the game');
   const secs = await page.evaluate(() =>
     Object.fromEntries([...document.querySelectorAll('.cbsx-msec')].map((e) => [e.dataset.sec, (({ x, y }) => ({ x, y }))(e.getBoundingClientRect())])),
   );
   check(secs.star.x < secs.top.x && secs.star.y === secs.top.y && secs.free.x < secs.bottom.x && secs.free.y > secs.star.y && secs.free.y === secs.bottom.y,
-    'menu: ★ top-left, top-right corner top-right, bottom-left and bottom-right below');
+    'menu sections sit where their corners are');
   const counts = await page.evaluate(() => [...document.querySelectorAll('.cbsx-msec')].map((e) => e.dataset.sec + ':' + e.querySelectorAll('.cbsx-swatch').length).join(' '));
-  check(counts === 'star:10 top:14 free:14 bottom:14', `swatch counts ${counts}`);
-  check((await page.locator('.cbsx-msec[data-sec="top"] .cbsx-swatch.cbsx-on').getAttribute('data-k')) === 't2', "top-right section shows the game's red tag on D1 as selected");
+  check(counts === 'star:2 top:11 free:11 bottom:11', `swatch counts ${counts}`);
   await page.keyboard.press('Escape');
+  check((await page.locator('.cbsx-menu').count()) === 0, 'Escape closes the menu');
+  await menuPick('B4', 'origin', '');
+  await is('B4', 'free:#ff8fc7 top:t5', 'the menu removes a ★');
+  await menuPick('B4', 'corner:bottom', 't2');
+  await is('B4', 'bottom:t2 free:#ff8fc7 top:t5', "a game colour from the menu is the script's own marker too");
+  await menuPick('B4', 'origin', 'star');
+  await is('B4', 'bottom:t2 free:#ff8fc7 top:t5 ★t5', 'the menu places a ★ in the first marker\'s colour');
 
-  // game colour on a game corner → the game's own tag; extra colour → drawn by the script, game tag cleared
-  const waitTags = (coord, want) => page.waitForFunction(([c, w]) => {
-    const el = [...document.querySelectorAll('.card')].find((x) => x.querySelector('.coord').textContent === c);
-    return JSON.stringify([...el.querySelectorAll('.tag')].map((t) => Number((/--tag-color-(\d)/.exec(t.getAttribute('style')) || [0, 0])[1]))) === w;
-  }, [coord, want], { timeout: 5000 }).then(() => true, () => false);
-  // Reads which corners the script draws on a card, after its 60 ms batching delay.
-  const ovCorners = async (coord) => (await page.waitForTimeout(200), page.evaluate((c) => {
-    const el = [...document.querySelectorAll('.card')].find((x) => x.querySelector('.coord').textContent === c);
-    return [...el.parentElement.querySelectorAll('.cbsx-corner')].map((d) => d.className.replace('cbsx-corner cbsx-c-', '')).sort().join(',');
-  }, coord));
-  await menuPick('D1', 'corner:top', 'x16');
-  check((await waitTags('D1', '[0,0]')) && (await ovCorners('D1')) === 'top', 'extra colour (dark blue) top-right: script draws it, game tag cleared');
-  await menuPick('D1', 'corner:top', 't3');
-  check((await waitTags('D1', '[3,0]')) && (await ovCorners('D1')) === '', "game colour (green) top-right: set in the game's own tag");
-  await menuPick('A4', 'corner:bottom', 'x5');
-  check((await ovCorners('A4')) === 'bottom', 'extra colour (purple) bottom-right drawn on A4');
-  await card('A4').click({ button: 'right', position: { x: 60, y: 120 } });
-  check((await waitTags('A4', '[1,0]')) && (await ovCorners('A4')) === 'bottom', "game right-click sets A4's top; the script's bottom colour stays");
-  const a4 = await card('A4').boundingBox();
-  await page.mouse.move(a4.x + a4.width / 2, a4.y + a4.height * 0.75);
-  await page.mouse.down();
-  await page.waitForTimeout(400);
-  await page.mouse.move(a4.x + a4.width / 2, a4.y + a4.height * 0.75 + 70);
-  await page.mouse.up();
-  const okA4 = (await waitTags('A4', '[1,2]')) && (await ovCorners('A4')) === '';
-  check(okA4, "tagging A4's bottom in the game replaces the script's colour there");
-  await menuPick('A4', 'corner:top', 'x13');
-  check((await waitTags('A4', '[0,2]')) && (await ovCorners('A4')) === 'top', 'extra colour (beige) top-right on A4');
-  await page.click('#clear-top');
-  await page.waitForTimeout(200);
-  check((await ovCorners('A4')) === '', "the game's top Clear button also clears the script's top colours");
-  await menuPick('A4', 'corner:bottom', 'x12');
+  // --- revealing a card, and the game's own Clear button
   await page.evaluate(() => {
-    const el = [...document.querySelectorAll('.card')].find((x) => x.querySelector('.coord').textContent === 'A4');
+    const el = [...document.querySelectorAll('.card')].find((x) => x.querySelector('.coord').textContent === 'B4');
     el.classList.replace('unflipped', 'flipped');
     el.classList.add('innocent');
     el.querySelectorAll('.tag').forEach((t) => t.setAttribute('style', '--tag-pattern:none'));
   });
   await page.waitForTimeout(250);
-  check((await ovCorners('A4')) === '', "revealing a card clears the script's colours on its game corners, as the game does");
-  await menuPick('B4', 'origin', 'x3');
-  await menuPick('B4', 'origin', 't1');
-  check((await page.locator('.cbsx-item .cbsx-name-in').first().inputValue()) === '★ yellow starts · Ronald' && (await page.evaluate(() => document.querySelectorAll('.card-container .cbsx-stars span').length)) === 2,
-    'a card holds one ★ (choosing another colour replaces it)');
-  await menuPick('B4', 'origin', 't1');
-  check((await page.evaluate(() => document.querySelectorAll('.card-container .cbsx-stars span').length)) === 1, 'clicking the same ★ colour again removes it');
-
-  // --- left-handed: free corner moves to the right
-  await page.evaluate(() => document.body.classList.add('left-handed'));
+  await is('B4', 'free:#ff8fc7 ★t5', 'revealing a card clears its right-hand corners, as the game does; ★ keeps its colour');
+  await page.click('#clear-top');
   await page.waitForTimeout(200);
-  const pos = await page.evaluate(() => {
-    const c = document.querySelector('.cbsx-corner');
-    const ov = c.parentElement.getBoundingClientRect();
-    return c.getBoundingClientRect().right === ov.right;
+  await is('A2', 'free:#9c6bff ★t1', "the game's top Clear button clears the script's top colours too");
+
+  // --- left-handed: everything mirrors (the game puts the class on <html>)
+  await page.evaluate(() => document.documentElement.classList.add('left-handed'));
+  await hold('A4', 'top', 't2', { left: true });
+  await hold('A4', 'star', undefined, { left: true });
+  await is('A4', 'top:t2 ★t2', 'left-handed: the tag side and the ★ side swap');
+  const lh = await page.evaluate(() => {
+    const el = [...document.querySelectorAll('.card')].find((x) => x.querySelector('.coord').textContent === 'A4').parentElement;
+    const r = el.getBoundingClientRect();
+    const mid = (e) => { const b = e.getBoundingClientRect(); return b.left + b.width / 2 < r.left + r.width / 2 ? 'left' : 'right'; };
+    return mid(el.querySelector('.cbsx-c-top')) + ' ' + mid(el.querySelector('.cbsx-star'));
   });
-  check(pos, 'left-handed mode puts the extra corner bottom-right');
+  check(lh === 'left right', `left-handed: marker and ★ drawn ${lh}`);
   await page.screenshot({ path: path.join(OUT, '5-left-handed.png') });
 
   // --- delete needs two clicks
-  const nSnaps = await page.locator('.cbsx-item').count();
+  const nSnaps = await items();
   await page.locator('.cbsx-item [data-act="delete"]').first().click();
-  check((await page.locator('.cbsx-item').count()) === nSnaps, 'one click on Delete does not delete');
+  check((await items()) === nSnaps, 'one click on Delete does not delete');
   await page.locator('.cbsx-item [data-act="delete"]').first().click();
-  check((await page.locator('.cbsx-item').count()) === nSnaps - 1, 'second click deletes');
-
-  // --- optional: right-click can open the menu instead
-  await page.click('.cbsx-panel [data-act="settings"]');
-  await page.check('.cbsx-panel [data-set="rightClick"]');
-  await card('B4').click({ button: 'right', position: { x: 60, y: 120 } });
-  check((await page.locator('.cbsx-menu').count()) === 1 && JSON.stringify(await tagsOf('B4')) === '[0,1]', 'with the setting on, right-click opens the menu instead');
-  await page.keyboard.press('Escape');
+  check((await items()) === nSnaps - 1, 'second click deletes');
   await ctx.close();
 
   // --- straight in the page, no GM functions: falls back to the site's localStorage
@@ -239,6 +275,24 @@ const check = (ok, msg) => {
   await p2.addScriptTag({ content: fs.readFileSync(USERSCRIPT, 'utf8') });
   await p2.waitForSelector('.cbsx-item');
   check((await p2.locator('.cbsx-item').count()) === 1, 'localStorage snapshots survive a reload');
+  // stars and marks saved by an older version: a chosen star colour, and colours no longer offered
+  await p2.evaluate(() => {
+    const k = Object.keys(localStorage).find((x) => x.startsWith('cbsx:p:'));
+    const d = JSON.parse(localStorage[k]);
+    d.origins = { A2: ['t4'] };
+    delete d.corners;
+    d.marks = { A2: 'x6' };
+    Object.assign(d.snapshots[0], { origins: { A2: ['t4', 'x3'] }, marks: { A2: 'x6' } });
+    delete d.snapshots[0].corners;
+    localStorage[k] = JSON.stringify(d);
+  });
+  await p2.reload();
+  await p2.addScriptTag({ content: fs.readFileSync(USERSCRIPT, 'utf8') });
+  await p2.waitForSelector('.cbsx-item');
+  const old = await p2.evaluate(() =>
+    [document.querySelector('.card-container .cbsx-star'), document.querySelector('.card-container .cbsx-c-free'), document.querySelector('.cbsx-item .cbsx-mstar')].map((e) => e?.getAttribute('style').slice(0, 21)).join(' '),
+  );
+  check(old === '--c:var(--tag-color-4 --c:#3f6fff --c:var(--tag-color-4', `stars and marks from older versions still show (${old})`);
   await b2.close();
 
   console.log(failures ? `\n${failures} check(s) failed` : '\nAll checks passed');

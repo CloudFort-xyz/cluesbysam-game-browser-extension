@@ -134,7 +134,7 @@ const check = (ok, msg) => {
     check(gone && (await drawn('C1')) === '' && !/tap/.test(await log()), 'Escape during a hold cancels it');
     return ks;
   })();
-  check(offered === ' t1 t2 t3 t4 t5 t6 x16 x3 x5 x9', `colours offered:${offered}`);
+  check(offered === ' t1 t2 t3 t4 t5 t6 x16 x3 x5 x12', `colours offered:${offered}`);
   await card('A2').click({ position: { x: 100, y: 60 } });
   check(/tap A2/.test(await log()), 'a short click still opens the card in the game');
 

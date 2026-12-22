@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Clues by Sam – Snapshots & Extra Marks
 // @namespace    cbs-snapshots-userscript
-// @version      1.3.1
+// @version      1.3.2
 // @description  Press and hold a corner of a card to colour it with the script's own markers, hold the top-left corner to ★ the card a speculation started from, and save and restore snapshots of the whole board.
 // @homepageURL  https://github.com/CloudFort-xyz/cluesbysam-game-browser-extension
 // @updateURL    https://raw.githubusercontent.com/CloudFort-xyz/cluesbysam-game-browser-extension/main/cluesbysam-snapshots.user.js
@@ -428,7 +428,7 @@ body.cbsx-holding, body.cbsx-holding * { user-select: none !important; -webkit-u
   // What the corners offer. The first six look like the game's own tag colours. The other EXTRA
   // colours stay defined so that marks made with older versions still show.
   const GAME_COLOURS = ['t1', 't2', 't3', 't4', 't5', 't6'];
-  const CORNER_PALETTE = [...GAME_COLOURS, 'x16', 'x3', 'x5', 'x9'];
+  const CORNER_PALETTE = [...GAME_COLOURS, 'x16', 'x3', 'x5', 'x12'];
   const NO_COLOUR = '#f5f5f5'; // a ★ on a card that has no marker yet
   const colorCss = (k) => {
     if (!k) return 'transparent';

@@ -4,7 +4,7 @@ A userscript for [cluesbysam.com](https://cluesbysam.com). It runs in Tampermonk
 
 ![The script on the real game: orange markers top-right, purple ones bottom-left, a ★ on the card the speculation started from, and the snapshot panel](screenshot.png)
 
-- **Your own markers on every corner.** Press and hold a corner of a card, move up or down to a colour, let go. The picker looks like the game's own. These are the script's markers: the game's own tags are not used. There are ten colours: yellow, red, green, orange, magenta, cyan, dark blue, pink, purple and teal.
+- **Your own markers on every corner.** Press and hold a corner of a card, move up or down to a colour, let go. The picker looks like the game's own. These are the script's markers: the game's own tags are not used. There are ten colours: yellow, red, green, orange, magenta, cyan, dark blue, pink, purple and brown.
 - **★ Speculation starter.** Hold the top-left corner to put a ★ on the card a speculation started from. It takes the colour of the first marker on that card. Hold it a second time to take a snapshot, named for example “★ orange starts · Evie”. If the speculation fails, restore that snapshot.
 - **Board snapshots.** A snapshot saves the whole board: who is innocent or criminal, every marker and every ★. Snapshots are kept per puzzle, so they survive a reload.
 - **Restore.** Puts a snapshot's markers back. **↶ Undo** goes back to how the board was before you restored.

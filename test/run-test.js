@@ -98,6 +98,21 @@ const check = (ok, msg) => {
   await hold('A2', 'bottom', 't2', { shot: '1-hold-picker.png' });
   await is('A2', 'bottom:t2 top:t1', 'hold bottom-right and drag to red');
   await hold('A2', 'free', 'x5');
+  {
+    const b = await card('C3').boundingBox();
+    await page.mouse.move(b.x + b.width * 0.8, b.y + 40);
+    await page.mouse.down();
+    await page.waitForTimeout(350);
+    const s = await page.locator('.cbsx-pick').boundingBox();
+    check(s.width === 34 && s.height === 197 && Math.abs(s.x - (b.x - 3)) < 1, `picker is a 34 px strip on the card's other side (${s.width}×${s.height})`);
+    await page.mouse.move(b.x + b.width * 0.8, b.y + 40 - 17 * 2, { steps: 4 });
+    await is('C3', 'top:#1a28ff', 'moving up two steps previews two colours up');
+    await page.mouse.move(b.x + b.width + 60, b.y + 40, { steps: 4 });
+    await is('C3', '', 'moving away ends the preview');
+    await page.mouse.up();
+    await page.waitForTimeout(100);
+    await is('C3', '', 'and letting go there marks nothing');
+  }
   await is('A2', 'bottom:t2 free:#9c6bff top:t1', 'hold bottom-left and drag to purple');
   await hold('C3', 'top');
   await is('C3', 'top:#9c6bff', 'hold and let go repeats the last colour');
@@ -111,7 +126,7 @@ const check = (ok, msg) => {
     await page.mouse.move(b.x + 110, b.y + 30);
     await page.mouse.down();
     await page.waitForTimeout(350);
-    const ks = await page.evaluate(() => [...document.querySelectorAll('.cbsx-pick .cbsx-swatch')].map((e) => e.dataset.k).join(' '));
+    const ks = await page.evaluate(() => [...document.querySelectorAll('.cbsx-pick [data-k]')].map((e) => e.dataset.k).join(' '));
     await page.keyboard.press('Escape');
     const gone = (await page.locator('.cbsx-pick').count()) === 0;
     await page.mouse.up();

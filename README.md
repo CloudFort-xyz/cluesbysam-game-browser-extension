@@ -4,7 +4,7 @@ A userscript for [cluesbysam.com](https://cluesbysam.com). It runs in Tampermonk
 
 ![The script on the real game: orange markers top-right, purple ones bottom-left, a ★ on the card the speculation started from, and the snapshot panel](screenshot.png)
 
-- **Your own markers on every corner.** Press and hold a corner of a card, drag to a colour, let go. These are the script's markers: the game's own tags are not used. There are ten colours: yellow, red, green, orange, magenta, cyan, dark blue, pink, purple and teal.
+- **Your own markers on every corner.** Press and hold a corner of a card, move up or down to a colour, let go. The picker looks like the game's own. These are the script's markers: the game's own tags are not used. There are ten colours: yellow, red, green, orange, magenta, cyan, dark blue, pink, purple and teal.
 - **★ Speculation starter.** Hold the top-left corner to put a ★ on the card a speculation started from. It takes the colour of the first marker on that card. Hold it a second time to take a snapshot, named for example “★ orange starts · Evie”. If the speculation fails, restore that snapshot.
 - **Board snapshots.** A snapshot saves the whole board: who is innocent or criminal, every marker and every ★. Snapshots are kept per puzzle, so they survive a reload.
 - **Restore.** Puts a snapshot's markers back. **↶ Undo** goes back to how the board was before you restored.
@@ -28,8 +28,8 @@ Your snapshots stay through updates, because they are stored with the script. If
 
 | Action | How |
 |---|---|
-| Colour a corner | **Press and hold** the top-right, bottom-right or bottom-left quarter of a card, drag to a colour and let go. The last colour you used is under the pointer, so hold and let go repeats it. Drag away from the picker, or press Esc, to cancel. |
-| Clear a corner | Hold it and let go on the crossed swatch |
+| Colour a corner | **Press and hold** the top-right, bottom-right or bottom-left quarter of a card, move up or down to a colour and let go. The picker starts at the last colour you used, so hold and let go repeats it. Move well to the side of the card, or press Esc, to cancel. |
+| Clear a corner | Hold it and let go on the empty swatch at the top |
 | ★ Speculation starter | **Hold the top-left** quarter |
 | Snapshot of a speculation start | **Hold the top-left again** on a card with a ★ |
 | Remove one ★, or clear one card | **Alt+click** the card (Option+click on a Mac) for the full menu |

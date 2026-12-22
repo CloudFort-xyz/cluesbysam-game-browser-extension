@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Clues by Sam – Snapshots & Extra Marks
 // @namespace    cbs-snapshots-userscript
-// @version      1.3.0
+// @version      1.3.1
 // @description  Press and hold a corner of a card to colour it with the script's own markers, hold the top-left corner to ★ the card a speculation started from, and save and restore snapshots of the whole board.
 // @homepageURL  https://github.com/CloudFort-xyz/cluesbysam-game-browser-extension
 // @updateURL    https://raw.githubusercontent.com/CloudFort-xyz/cluesbysam-game-browser-extension/main/cluesbysam-snapshots.user.js
@@ -63,20 +63,40 @@
 }
 :root.left-handed .cbsx-star { left: auto; right: 3px; }
 
-/* ---------- press-and-hold colour picker ---------- */
+/* ---------- press-and-hold colour picker: same look and measures as the game's own ---------- */
 .cbsx-pick {
   position: fixed;
   z-index: 2147483600;
   pointer-events: none;
-  padding: 8px;
-  background: #24242c;
-  border: 1px solid #4c4c5a;
-  border-radius: 10px;
-  box-shadow: 0 10px 30px rgba(0,0,0,.5);
+  box-sizing: border-box;
+  width: 34px;
+  padding: 6px;
+  display: grid;
+  gap: 4px;
+  background: var(--color-picker-bg, #333238);
+  border: 1px solid var(--color-picker-border, #fff);
+  border-radius: 4px;
 }
-.cbsx-pick .cbsx-sw { grid-template-columns: repeat(4, 30px); gap: 6px; }
-.cbsx-pick.cbsx-ui .cbsx-swatch { width: 30px; height: 30px; transition: none; }
-.cbsx-pl { margin-top: 7px; font-size: 12px; color: #c9c9d4; white-space: nowrap; }
+.cbsx-pick i {
+  position: relative;
+  display: block;
+  width: 20px;
+  height: 13px;
+  border-radius: 2px;
+  outline: 1px solid #e8e8e8;
+  background-color: var(--c);
+}
+.cbsx-pick i.cbsx-on { outline: 2px solid #fff; }
+.cbsx-pick i.cbsx-on::before {
+  content: "";
+  position: absolute;
+  top: -1px;
+  left: -13px;
+  width: 15px;
+  height: 15px;
+  background: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='15' height='15'><path d='M2 2 13 7.5 2 13Z' stroke='%23fff' stroke-width='2'/></svg>");
+}
+.cbsx-pick.cbsx-right i.cbsx-on::before { left: auto; right: -13px; transform: scaleX(-1); }
 body.cbsx-holding, body.cbsx-holding * { user-select: none !important; -webkit-user-select: none !important; }
 
 /* ---------- shared UI ---------- */
@@ -642,7 +662,8 @@ body.cbsx-holding, body.cbsx-holding * { user-select: none !important; -webkit-u
       const host = c.container;
       if (!host) continue;
       let ov = host.querySelector(':scope > .cbsx-ov');
-      const corners = data.corners[c.coord] || {};
+      let corners = data.corners[c.coord] || {};
+      if (press?.el && press.k != null && press.card.coord === c.coord) corners = { ...corners, [press.corner]: press.k };
       const shown = CORNERS.filter((w) => corners[w]);
       const star = data.origins[c.coord];
       if (!shown.length && !star) {
@@ -1076,7 +1097,7 @@ body.cbsx-holding, body.cbsx-holding * { user-select: none !important; -webkit-u
           <label><input type="checkbox" data-set="restoreTags"> Restore also puts back tags made with the game itself</label>
         </div>
         <div class="cbsx-list"></div>
-        <div class="cbsx-help"><b>Hold a corner</b> of a card to colour it: drag to a colour and let go. <b>Hold the ★ corner</b> to mark a speculation starter; hold it again for a snapshot. <b>Alt+click</b> a card for the full menu.</div>
+        <div class="cbsx-help"><b>Hold a corner</b> of a card to colour it: move up or down to a colour and let go. <b>Hold the ★ corner</b> to mark a speculation starter; hold it again for a snapshot. <b>Alt+click</b> a card for the full menu.</div>
       </div>`;
     document.body.appendChild(panelEl);
     panelEl.addEventListener('click', onPanelClick);
@@ -1368,36 +1389,45 @@ body.cbsx-holding, body.cbsx-holding * { user-select: none !important; -webkit-u
     flash(`★ on ${who}. Hold it again for a snapshot.`);
   }
 
-  // The colour used last sits under the pointer, so hold and let go repeats it.
+  // A strip like the game's, on the side of the card away from the held corner. It is level with the
+  // pointer at the colour used last, so hold and let go repeats it; up and down choose another.
   function openPicker(p) {
     p.k = CORNER_PALETTE.includes(settings.lastColour) ? settings.lastColour : CORNER_PALETTE[0];
+    p.box = p.card.el.getBoundingClientRect();
+    const right = p.x < p.box.left + p.box.width / 2;
     p.el = document.createElement('div');
-    p.el.className = 'cbsx-pick cbsx-ui';
+    p.el.className = 'cbsx-pick' + (right ? ' cbsx-right' : '');
     p.el.dataset.cbsx = '';
-    p.el.innerHTML = `<div class="cbsx-sw">${['', ...CORNER_PALETTE].map((k) => swatch('', k, false)).join('')}</div><div class="cbsx-pl"></div>`;
+    p.el.innerHTML = ['', ...CORNER_PALETTE].map((k) => `<i data-k="${k}" style="${k ? cornerStyle(k) : ''}"></i>`).join('');
     document.body.appendChild(p.el);
-    const box = p.el.getBoundingClientRect();
-    const b = p.el.querySelector(`[data-k="${p.k}"]`).getBoundingClientRect();
-    p.el.style.left = Math.max(4, Math.min(p.x - (b.left + b.width / 2 - box.left), innerWidth - box.width - 4)) + 'px';
-    p.el.style.top = Math.max(4, Math.min(p.y - (b.top + b.height / 2 - box.top), innerHeight - box.height - 4)) + 'px';
+    const { width, height } = p.el.getBoundingClientRect();
+    const on = p.el.querySelector(`[data-k="${p.k}"]`);
+    const mid = on.offsetTop + on.offsetHeight / 2;
+    const x = right ? p.box.right + 3 - width : p.box.left - 3;
+    const top = Math.max(4, Math.min(p.y - mid, innerHeight - height - 4));
+    p.el.style.left = Math.max(4, Math.min(x, innerWidth - width - 4)) + 'px';
+    p.el.style.top = top + 'px';
+    p.shift = top + mid - p.y; // not 0 when the strip had to stay inside the window
     showPick(p);
   }
   function showPick(p) {
-    for (const b of p.el.querySelectorAll('.cbsx-swatch')) b.classList.toggle('cbsx-on', b.dataset.k === p.k);
-    p.el.querySelector('.cbsx-pl').textContent = `${cornerArrow(p.corner)} ${p.k == null ? 'let go to cancel' : p.k ? colorName(p.k) : 'clear'}`;
+    for (const b of p.el.children) b.classList.toggle('cbsx-on', b.dataset.k === p.k);
+    renderOverlays(); // previews the colour in the corner
   }
   function movePick(p, x, y) {
     if (!p.moved && Math.hypot(x - p.x, y - p.y) < 8) return;
     p.moved = true;
-    const box = p.el.getBoundingClientRect();
-    const inside = x > box.left - 12 && x < box.right + 12 && y > box.top - 12 && y < box.bottom + 12;
-    let best = null;
-    for (const b of inside ? p.el.querySelectorAll('.cbsx-swatch') : []) {
-      const r = b.getBoundingClientRect();
-      const d = Math.hypot(x - (r.left + r.width / 2), y - (r.top + r.height / 2));
-      if (!best || d < best.d) best = { d, k: b.dataset.k };
+    const strip = p.el.getBoundingClientRect();
+    // Well to the side of the card: nothing is chosen, and letting go cancels.
+    if (x < Math.min(p.box.left, strip.left) - 40 || x > Math.max(p.box.right, strip.right) + 40) p.k = null;
+    else {
+      const at = x >= strip.left && x <= strip.right ? y : y + p.shift;
+      const dist = (b) => {
+        const r = b.getBoundingClientRect();
+        return Math.abs(at - (r.top + r.height / 2));
+      };
+      p.k = [...p.el.children].reduce((a, b) => (dist(b) < dist(a) ? b : a)).dataset.k;
     }
-    p.k = best ? best.k : null;
     showPick(p);
   }
 
@@ -1408,6 +1438,7 @@ body.cbsx-holding, body.cbsx-holding * { user-select: none !important; -webkit-u
     clearTimeout(p.timer);
     p.el?.remove();
     document.body.classList.remove('cbsx-holding');
+    if (p.el) renderOverlays(); // ends the preview
     if (!commit || !p.el || p.k == null || !data) return;
     board = readBoard() || board;
     const card = board.cards.find((c) => c.coord === p.card.coord);
